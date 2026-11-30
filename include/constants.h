@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <array>
+#include <deque>
 #include "raylib.h"
 
 using namespace std;
@@ -34,6 +35,10 @@ const Color PIECE_COLORS[9] = {
     BLACK,      // 7 = Empty cell
     GRAY        // 8 = garbage
 };
+
+// Color ID shit
+constexpr uint8_t EMPTY_COLOR_ID = 7; // Index 7 = BLACK (Empty)
+constexpr uint8_t TEST_COLOR_ID  = 8; // Index 8 = GRAY (For test blocks / floor)
 
 // Piece data. note: LSB
 struct PieceData {
@@ -88,7 +93,7 @@ constexpr array<PieceData, 7> PIECES = {{
 // Rotation data
 struct RotationVec {int x; int y; };
 
-// kick table bullshit
+// kick table
 const RotationVec KICKS_STD[8][5] = {
     {{0, 0}, {-1, 0}, {-1, -1}, {0, 2},  {-1, 2}},
     {{0, 0}, {1, 0},  {1, 1},   {0, -2}, {1, -2}},
@@ -119,4 +124,30 @@ const RotationVec KICKS_OE[4][5] = {
     {{0, 0}, {1, 0},  {1, -2},  {1, 1},   {0, -2}},
     {{0, 0}, {0, 1},  {-1, 1},  {1, 1},   {0, -1}},
     {{0, 0}, {-1, 0}, {-1, -2}, {-1, 1},  {0, -2}}
+};
+
+// -----------------------------------------------------------------------------
+// GUI CONSTANTS & HELPERS
+// -----------------------------------------------------------------------------
+constexpr int CELL_SIZE = 30;
+constexpr int MARGIN_LEFT = 160; // Room on left for stats/HOLD
+constexpr int MARGIN_TOP = 60;   // 60px (2 cells) space above board for floating spawns!
+
+constexpr int PREVIEW_CELL_SIZE = 22;
+constexpr int BOX_WIDTH = 120;
+constexpr int HEADER_H = 24;
+constexpr int BOX_GAP = 16;
+
+
+// attack and garbage
+struct GarbagePacket {
+    int lines;
+    int hole_col;
+    float delayTimer;
+};
+
+struct AttackStatePlayer {
+    int combo = -1;
+    int b2bCount = 0;
+    deque<GarbagePacket> incGarbage;
 };
