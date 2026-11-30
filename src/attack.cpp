@@ -19,7 +19,7 @@ int calculate_attack(AttackStatePlayer& state, int linesCleared, bool isSpin, bo
     state.combo++;
     bool b2bEligible = (linesCleared == 4) || isSpin || isAllClear;
 
-    // 1. Base Attack Table
+    // Base Attack Table
     int base = 0;
     if (isSpin) {
         if (isMini) {
@@ -45,7 +45,7 @@ int calculate_attack(AttackStatePlayer& state, int linesCleared, bool isSpin, bo
         }
     } else {
         // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
-        if (state.b2bCount >= 3) {
+        if (state.b2bCount >= 4) {
             surgeBonus = state.b2bCount;
         }
         state.b2bCount = 0;
