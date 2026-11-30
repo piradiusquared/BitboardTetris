@@ -1,0 +1,20 @@
+// void set_test_row(
+//     BitBoard& board, 
+//     uint8_t color_board[BOARD_ROW][BOARD_COL], 
+//     int row, 
+//     uint16_t row_mask, 
+//     uint8_t color_id = TEST_COLOR_ID
+// ) {
+//     board.rows[row] = row_mask;
+
+//     for (int c = 0; c < BOARD_COL; c++) {
+//         if (row_mask & (1 << c)) {
+//             color_board[row][c] = color_id;
+//         } else {
+//             color_board[row][c] = EMPTY_COLOR_ID;
+//         }
+//     }
+// }
+
+// Set test floor at bottom visible row (row 21)
+// set_test_row(board, color_board, 21, 0b0001111000, TEST_COLOR_ID);
