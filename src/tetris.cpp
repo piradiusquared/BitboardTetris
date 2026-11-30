@@ -186,23 +186,6 @@ void sync_color_board_from_bitboard(
     }
 }
 
-// void set_test_row(
-//     BitBoard& board, 
-//     uint8_t color_board[BOARD_ROW][BOARD_COL], 
-//     int row, 
-//     uint16_t row_mask, 
-//     uint8_t color_id = TEST_COLOR_ID
-// ) {
-//     board.rows[row] = row_mask;
-
-//     for (int c = 0; c < BOARD_COL; c++) {
-//         if (row_mask & (1 << c)) {
-//             color_board[row][c] = color_id;
-//         } else {
-//             color_board[row][c] = EMPTY_COLOR_ID;
-//         }
-//     }
-// }
 
 void swap(int *a, int *b) {
     int temp = *a;
@@ -283,8 +266,6 @@ int main() {
     for (int r = 0; r < BOARD_ROW; r++) {
         for (int c = 0; c < BOARD_COL; c++) color_board[r][c] = EMPTY_COLOR_ID;
     }
-    // Set test floor at bottom visible row (row 21)
-    // set_test_row(board, color_board, 21, 0b0001111000, TEST_COLOR_ID);
 
     PieceType holdPiece = PIECE_N; // use int now for negatives
     bool canHold = true;
