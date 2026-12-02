@@ -6,10 +6,13 @@
 #include <time.h>
 #include <algorithm>
 #include <cmath>
+
 #include "raylib.h"
 
-#include "board.cpp"
 #include "constants.h"
+#include "board.h"
+#include "render.h"
+#include "attack.h"
 
 using namespace std;
 using namespace Constants;
@@ -111,11 +114,11 @@ void lock_piece(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL], Piec
         int boardY = test_y + r;
         if (boardY < 0 || boardY >= BOARD_ROW) continue;
 
-        // 1. Write to BitBoard using Bitwise OR (|=)
+        // Write to BitBoard using Bitwise OR (|=)
         uint16_t shifted = (pieceX >= 0) ? (row_mask << pieceX) : (row_mask >> (-pieceX));
         board.rows[boardY] |= shifted;
 
-        // 2. Write to Color Grid
+        // Write to Color Grid
         for (int c = 0; c < 4; c++) {
             if (row_mask & (1 << c)) {
                 int boardX = pieceX + c;
@@ -160,9 +163,7 @@ int clear_lines(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL]) {
     return lines_cleared;
 }
 
-// Color ID shit
-constexpr uint8_t EMPTY_COLOR_ID = 7; // Index 7 = BLACK (Empty)
-constexpr uint8_t TEST_COLOR_ID  = 8; // Index 8 = GRAY (For test blocks / floor)
+
 
 void sync_color_board_from_bitboard(
     const BitBoard& board, 
@@ -185,23 +186,6 @@ void sync_color_board_from_bitboard(
     }
 }
 
-// void set_test_row(
-//     BitBoard& board, 
-//     uint8_t color_board[BOARD_ROW][BOARD_COL], 
-//     int row, 
-//     uint16_t row_mask, 
-//     uint8_t color_id = TEST_COLOR_ID
-// ) {
-//     board.rows[row] = row_mask;
-
-//     for (int c = 0; c < BOARD_COL; c++) {
-//         if (row_mask & (1 << c)) {
-//             color_board[row][c] = color_id;
-//         } else {
-//             color_board[row][c] = EMPTY_COLOR_ID;
-//         }
-//     }
-// }
 
 void swap(int *a, int *b) {
     int temp = *a;
@@ -225,166 +209,10 @@ void fillBag(deque<PieceType> *bag) {
 
 
 // garbage logic
-struct GarbagePacket {
-    int lines;
-    int hole_col;
-    float delayTimer;
-};
-
-struct AttackStatePlayer {
-    int combo = -1;
-    int b2bCount = 0;
-    deque<GarbagePacket> incGarbage;
-};
-
 void update_garbage_timers(AttackStatePlayer& state, float dt) {
     for (auto& packet : state.incGarbage) {
         if (packet.delayTimer > 0.0f) {
             packet.delayTimer = max(0.0f, packet.delayTimer - dt);
-        }
-    }
-}
-
-int calculate_attack(AttackStatePlayer& state, int linesCleared, bool isSpin, bool isMini, bool isAllClear) {
-    if (linesCleared == 0) {
-        // Breaking B2B? If you want TETR.IO S2 Surge, release surge here if state.b2bChain >= 3
-        state.combo = -1;
-        if (state.b2bCount >= 4) {
-            return state.b2bCount;            
-        }
-        return 0;
-    }
-
-    state.combo++;
-    bool b2bEligible = (linesCleared == 4) || isSpin || isAllClear;
-
-    // 1. Base Attack Table
-    int base = 0;
-    if (isSpin) {
-        if (isMini) {
-            base = (linesCleared == 2) ? 1 : 0; // Mini Single=0, Mini Double=1
-        } else {
-            if (linesCleared == 1) base = 2;      // TSS
-            else if (linesCleared == 2) base = 4; // TSD
-            else if (linesCleared == 3) base = 6; // TST
-        }
-    } else {
-        if (linesCleared == 1) base = 0;      // Single
-        else if (linesCleared == 2) base = 1; // Double
-        else if (linesCleared == 3) base = 2; // Triple
-        else if (linesCleared == 4) base = 4; // Quad
-    }
-
-    // Back-to-Back Bonus (+1 when chaining)
-    int surgeBonus = 0;
-    if (b2bEligible) {
-        state.b2bCount++;
-        if (state.b2bCount >= 2) {
-            base += 1; // Standard +1 B2B bonus
-        }
-    } else {
-        // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
-        if (state.b2bCount >= 3) {
-            surgeBonus = state.b2bCount;
-        }
-        state.b2bCount = 0;
-    }
-
-    // Combo Multiplier
-    int totalAttack = 0;
-    if (base == 0) {
-        // Singles use a gentle logarithmic scale during combos
-        totalAttack = (int)floor(log1p(1.25 * state.combo));
-    } else {
-        float multiplier = 1.0f + (0.25f * state.combo);
-        totalAttack = (int)floor(base * multiplier);
-    }
-
-    // Add Surge & Perfect Clear Bonus
-    totalAttack += surgeBonus;
-    if (isAllClear) {
-        totalAttack += 5; // TETR.IO S2 All Clear bonus
-    }
-
-    return totalAttack;
-}
-
-void push_garbage_lines(
-    BitBoard& board, 
-    uint8_t color_board[BOARD_ROW][BOARD_COL], 
-    int count, 
-    int hole_col, 
-    uint8_t garbage_color_id = TEST_COLOR_ID
-) {
-    for (int i = 0; i < count; i++) {
-        // Shift all rows UPWARDS (towards row 0 ceiling)
-        for (int r = 0; r < BOARD_ROW - 1; r++) {
-            board.rows[r] = board.rows[r + 1];
-            for (int c = 0; c < BOARD_COL; c++) {
-                color_board[r][c] = color_board[r + 1][c];
-            }
-        }
-
-        // Generate Bitmask for 9 filled blocks + 1 hole at hole_col
-        uint16_t garbage_mask = ROW_MASK & ~(1 << hole_col);
-        board.rows[BOARD_ROW - 1] = garbage_mask;
-
-        // Assign GRAY color to garbage row (leaving hole_col empty)
-        for (int c = 0; c < BOARD_COL; c++) {
-            if (c == hole_col) {
-                color_board[BOARD_ROW - 1][c] = EMPTY_COLOR_ID; // 7 (Black)
-            } else {
-                color_board[BOARD_ROW - 1][c] = garbage_color_id; // GRAY
-            }
-        }
-    }
-}
-
-void resolve_garbage_and_attack(
-    BitBoard& myBoard,
-    uint8_t myColors[BOARD_ROW][BOARD_COL],
-    AttackStatePlayer& myState,
-    AttackStatePlayer& opponentState,
-    int linesCleared,
-    int attackGenerated
-) {
-    if (linesCleared > 0) {
-        // Cancel our own incoming garbage first (FIFO)
-        while (attackGenerated > 0 && !myState.incGarbage.empty()) {
-            GarbagePacket& front = myState.incGarbage.front();
-            if (attackGenerated >= front.lines) {
-                attackGenerated -= front.lines;
-                myState.incGarbage.pop_front();
-            } else {
-                front.lines -= attackGenerated;
-                attackGenerated = 0;
-            }
-        }
-
-        // 2. Send leftover lines to opponent as ONE clean packet (shared hole_col)
-        if (attackGenerated > 0) {
-            int hole = rand() % BOARD_COL;
-            opponentState.incGarbage.push_back({ attackGenerated, hole, 0.5f });
-        }
-    } else {
-        // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
-        int capRemaining = 8;
-
-        while (capRemaining > 0 && !myState.incGarbage.empty()) {
-            GarbagePacket& front = myState.incGarbage.front();
-
-            // Stop if the front packet is still traveling in the buffer
-            if (front.delayTimer > 0.0f) break;
-
-            int linesToTank = min(front.lines, capRemaining);
-            push_garbage_lines(myBoard, myColors, linesToTank, front.hole_col);
-
-            front.lines -= linesToTank;
-            capRemaining -= linesToTank;
-
-            if (front.lines == 0) {
-                myState.incGarbage.pop_front();
-            }
         }
     }
 }
@@ -404,135 +232,15 @@ float gravTimer = 0.0f;
 int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
 
 
-
-// -----------------------------------------------------------------------------
-// GUI CONSTANTS & HELPERS
-// -----------------------------------------------------------------------------
-constexpr int CELL_SIZE = 30;
-constexpr int MARGIN_LEFT = 160; // Room on left for stats/HOLD
-constexpr int MARGIN_TOP = 60;   // 60px (2 cells) space above board for floating spawns!
-
-constexpr int PREVIEW_CELL_SIZE = 22;
-constexpr int BOX_WIDTH = 120;
-constexpr int HEADER_H = 24;
-constexpr int BOX_GAP = 16;
-
-
 // Convert BitBoard row/col to screen coordinates
 int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
 int row_to_py(int row) { return MARGIN_TOP + ((row - 2) * CELL_SIZE); }
-
-
-void draw_preview_piece(PieceType type, int centerX, int centerY, int cellSize, Color color) {
-    const PieceData &data = PIECES[type];
-
-    // Find the tight bounding box of the piece in spawn rotation (0°)
-    int minC = 4, maxC = -1, minR = 4, maxR = -1;
-    for (int r = 0; r < 4; r++) {
-        for (int c = 0; c < 4; c++) {
-            if (data.shape[0][r] & (1 << c)) {
-                if (c < minC) minC = c;
-                if (c > maxC) maxC = c;
-                if (r < minR) minR = r;
-                if (r > maxR) maxR = r;
-            }
-        }
-    }
-
-    // Calculate pixel width/height and top-left start position
-    int widthPx  = (maxC - minC + 1) * cellSize;
-    int heightPx = (maxR - minR + 1) * cellSize;
-    int startX   = centerX - (widthPx / 2);
-    int startY   = centerY - (heightPx / 2);
-
-    // Draw minos
-    for (int r = minR; r <= maxR; r++) {
-        for (int c = minC; c <= maxC; c++) {
-            if (data.shape[0][r] & (1 << c)) {
-                int px = startX + (c - minC) * cellSize;
-                int py = startY + (r - minR) * cellSize;
-                DrawRectangle(px + 1, py + 1, cellSize - 2, cellSize - 2, color);
-            }
-        }
-    }
-}
-
-void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color colors[]) {
-    int x = boardLeft - BOX_WIDTH - BOX_GAP;
-    int y = boardTop;
-    int bodyH = 86;
-    int totalH = HEADER_H + bodyH;
-
-    // Background & White Header
-    DrawRectangle(x, y, BOX_WIDTH, totalH, BLACK);
-    DrawRectangle(x, y, BOX_WIDTH, HEADER_H, WHITE);
-    DrawText("HOLD", x + 8, y + 4, 18, BLACK);
-
-    // White Border
-    DrawRectangleLinesEx(Rectangle{ (float)x, (float)y, (float)BOX_WIDTH, (float)totalH }, 2.0f, WHITE);
-
-    // Draw held piece if one exists (-1 means empty)
-    if (holdPiece >= 0 && holdPiece < 7) {
-        int centerX = x + (BOX_WIDTH / 2);
-        int centerY = y + HEADER_H + (bodyH / 2);
-        draw_preview_piece(holdPiece, centerX, centerY, PREVIEW_CELL_SIZE, colors[holdPiece]);
-    }
-}
-
-void draw_next_box(deque<PieceType> nextQueue, int boardRight, int boardTop, const Color colors[]) {
-    int x = boardRight + BOX_GAP;
-    int y = boardTop;
-    int slotH  = 80; // Vertical height per preview piece
-    int totalH = HEADER_H + (slotH * 5);
-
-    // Background & White Header
-    DrawRectangle(x, y, BOX_WIDTH, totalH, BLACK);
-    DrawRectangle(x, y, BOX_WIDTH, HEADER_H, WHITE);
-    DrawText("NEXT", x + 8, y + 4, 18, BLACK);
-
-    // White Border
-    DrawRectangleLinesEx(Rectangle{ (float)x, (float)y, (float)BOX_WIDTH, (float)totalH }, 2.0f, WHITE);
-
-    // Draw all 5 upcoming pieces
-    int centerX = x + (BOX_WIDTH / 2);
-    for (int i = 0; i < 5; i++) {
-        int centerY = y + HEADER_H + (i * slotH) + (slotH / 2);
-        draw_preview_piece(nextQueue[i], centerX, centerY, PREVIEW_CELL_SIZE, colors[nextQueue[i]]);
-    }
-}
 
 bool is_board_empty(const BitBoard& board) {
     for (int r = 0; r < BOARD_ROW; r++) {
         if (board.rows[r] != 0) return false;
     }
     return true;
-}
-
-void draw_garbage_meter(const AttackStatePlayer& state, int boardLeft, int boardTop) {
-    int barW = 8;
-    int barX = boardLeft - barW - 4; // Sits 4px to the left of the board border
-    int boardBottom = boardTop + (20 * CELL_SIZE);
-
-    // Draw dark background track for the meter
-    DrawRectangle(barX, boardTop, barW, 20 * CELL_SIZE, GetColor(0x181818FF));
-
-    // Draw packets stacking from bottom to top
-    int currentY = boardBottom;
-    for (const auto& packet : state.incGarbage) {
-        int packetHeight = packet.lines * CELL_SIZE;
-
-        // Clamp so the bar doesn't draw above the top of the board
-        if (currentY - packetHeight < boardTop) {
-            packetHeight = currentY - boardTop;
-        }
-        if (packetHeight <= 0) break;
-
-        // Traveling garbage = dim Orange/Red; Ready to enter = bright Red
-        Color barColor = (packet.delayTimer > 0.0f) ? Fade(ORANGE, 0.7f) : RED;
-
-        DrawRectangle(barX, currentY - packetHeight, barW, packetHeight - 2, barColor);
-        currentY -= packetHeight;
-    }
 }
 
 int main() {
@@ -558,8 +266,6 @@ int main() {
     for (int r = 0; r < BOARD_ROW; r++) {
         for (int c = 0; c < BOARD_COL; c++) color_board[r][c] = EMPTY_COLOR_ID;
     }
-    // Set test floor at bottom visible row (row 21)
-    // set_test_row(board, color_board, 21, 0b0001111000, TEST_COLOR_ID);
 
     PieceType holdPiece = PIECE_N; // use int now for negatives
     bool canHold = true;
@@ -575,8 +281,8 @@ int main() {
     int pieceY = 0; 
     int rotation = 0;
 
-    AttackStatePlayer playerState;
-    AttackStatePlayer opponentState;
+    AttackStatePlayer playerState = {0};
+    AttackStatePlayer opponentState = {0};
 
     while (!WindowShouldClose()) {
         // ---------------------------------------------------------------------
