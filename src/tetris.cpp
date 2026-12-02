@@ -102,8 +102,8 @@ int get_drop_y(BitBoard& board, PieceType type, int rot, int pieceX, int pieceY)
     return test_y;
 }
 
-void lock_piece(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL], PieceType type, int rot, int pieceX, int pieceY) {
-    const PieceData& data = PIECES[type];
+void lock_piece(BitBoard &board, uint8_t color_board[BOARD_ROW][BOARD_COL], PieceType type, int rot, int pieceX, int pieceY, int *piecesPlaced) {
+    const PieceData &data = PIECES[type];
 
     int test_y = get_drop_y(board, type, rot, pieceX, pieceY);
 
@@ -128,6 +128,7 @@ void lock_piece(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL], Piec
             }
         }
     }
+    *piecesPlaced += 1;
 }
 
 int clear_lines(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL]) {
@@ -222,14 +223,20 @@ void update_garbage_timers(AttackStatePlayer& state, float dt) {
 //
 
 constexpr float DAS = 0.11f; // in ms
-constexpr float ARR = 0.0f; 
-constexpr float SDF = 200.0f; // <=0 for instant
+constexpr float ARR = 0.0f; // <= 0 for instant 
+constexpr float SDF = 200.0f; // <= 0 for instant
 constexpr float GRAVITY = 1.0f;
+int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
+
 
 float dasTimer = 0.0f;
 float arrTimer = 0.0f;
 float gravTimer = 0.0f;
-int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
+
+float matchTime = 0.0f;
+int piecesPlaced = 0;
+int totalAttack = 0;
+int garbageCleared = 0;
 
 
 // Convert BitBoard row/col to screen coordinates
@@ -305,6 +312,7 @@ int main() {
             // garbage testing
             float dt = min(GetFrameTime(), 0.05f);
             update_garbage_timers(playerState, dt);
+            matchTime += dt;
 
             if (IsKeyPressed(KEY_G)) {
                 playerState.incGarbage.push_back({ 4, rand() % BOARD_COL, 0.5f});
@@ -317,9 +325,35 @@ int main() {
                 // Quick board & state reset if you top out while testing
                 board.rows.fill(0);
                 for (int r = 0; r < BOARD_ROW; r++)
-                    for (int c = 0; c < BOARD_COL; c++) color_board[r][c] = EMPTY_COLOR_ID;
-                playerState = AttackStatePlayer{};
-                opponentState = AttackStatePlayer{};
+                    for (int c = 0; c < BOARD_COL; c++) {
+                        color_board[r][c] = EMPTY_COLOR_ID;
+                    }
+                // reset logic
+                holdPiece = PIECE_N; // use int now for negatives
+                canHold = true;
+
+                bag.clear();
+                fillBag(&bag);
+                fillBag(&bag);
+
+                currentPiece = bag.front();
+                bag.pop_front();
+
+                pieceX = 3;
+                pieceY = 0; 
+                rotation = 0;
+
+                playerState = {0};
+                opponentState = {0};
+
+                dasTimer = 0.0f;
+                arrTimer = 0.0f;
+                gravTimer = 0.0f;
+
+                matchTime = 0.0f;
+                piecesPlaced = 0;
+                totalAttack = 0;
+                garbageCleared = 0;
             }
 
             // das and arr
@@ -400,7 +434,7 @@ int main() {
                 try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY);
             }
             if (IsKeyPressed(KEY_SPACE)) {
-                lock_piece(board, color_board, currentPiece, rotation, pieceX, pieceY);
+                lock_piece(board, color_board, currentPiece, rotation, pieceX, pieceY, &piecesPlaced);
                 canHold = true;
                 
                 int cleared = clear_lines(board, color_board);
@@ -506,6 +540,18 @@ int main() {
         DrawText(TextFormat("COMBO: %d", max(0, playerState.combo)), statX, statY, 16, WHITE);
         DrawText(TextFormat("B2B: %d", playerState.b2bCount), statX, statY + 25, 16, GOLD);
         DrawText(TextFormat("SENT: %d", totalSent), statX, statY + 50, 16, SKYBLUE);
+
+        float safeTime = max(0.001f, matchTime);
+        float pps = piecesPlaced / safeTime;
+        float apm = (totalAttack / safeTime) * 60.0f;
+        float vs = ((totalAttack + garbageCleared) / safeTime) * 100.0f;
+        float app = totalAttack / max(piecesPlaced, 1); // float point exception
+
+        DrawText(TextFormat("%d, %.1f/S", piecesPlaced, pps), statX, statY + 75, 16, WHITE);
+        DrawText(TextFormat("%d, %.1f/M", totalAttack, apm), statX, statY + 95, 16, WHITE);
+        DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
+        DrawText(TextFormat("%.1f APP", app), statX, statY + 135, 16, WHITE);
+        
 
         if (isPaused) {
             DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
