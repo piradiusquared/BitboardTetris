@@ -443,6 +443,8 @@ int main() {
                 bool isMini = false;
 
                 int attack = calculate_attack(playerState, cleared, isSpin, isMini, allClear);
+                // printf("attack: %d\n", attack); //debug
+                totalAttack += attack;
                 resolve_garbage_and_attack(board, color_board, playerState, opponentState, cleared, attack);
 
                 if (bag.size() <= 7) {
@@ -545,12 +547,12 @@ int main() {
         float pps = piecesPlaced / safeTime;
         float apm = (totalAttack / safeTime) * 60.0f;
         float vs = ((totalAttack + garbageCleared) / safeTime) * 100.0f;
-        float app = totalAttack / max(piecesPlaced, 1); // float point exception
+        float app = float(totalAttack) / float(max(piecesPlaced, 1)); // float point exception
 
-        DrawText(TextFormat("%d, %.1f/S", piecesPlaced, pps), statX, statY + 75, 16, WHITE);
-        DrawText(TextFormat("%d, %.1f/M", totalAttack, apm), statX, statY + 95, 16, WHITE);
-        DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
-        DrawText(TextFormat("%.1f APP", app), statX, statY + 135, 16, WHITE);
+        DrawText(TextFormat("%d, PPS: %.1f/S", piecesPlaced, pps), statX, statY + 75, 16, WHITE);
+        DrawText(TextFormat("%d, APM: %.1f/M", totalAttack, apm), statX, statY + 95, 16, WHITE);
+        DrawText(TextFormat("VS: %.1f", vs), statX, statY + 115, 16, WHITE);
+        DrawText(TextFormat("APP: %.2f", app), statX, statY + 135, 16, WHITE);
         
 
         if (isPaused) {
