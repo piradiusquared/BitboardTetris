@@ -166,12 +166,15 @@ void lock_piece(BitBoard &board, uint8_t color_board[BOARD_ROW][BOARD_COL], Piec
     *piecesPlaced += 1;
 }
 
-int clear_lines(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL]) {
+int clear_lines(BitBoard& board, uint8_t color_board[BOARD_ROW][BOARD_COL], int& garbageCleared) {
     int lines_cleared = 0;
 
     // Scan from bottom row (21) up to top row (0)
     for (int r = BOARD_ROW - 1; r >= 0; r--) {
         if (board.is_row_full(r)) {
+            if (color_board[r][0] == TEST_COLOR_ID) {
+                garbageCleared++;
+            }
             lines_cleared++;
 
             // Shift all rows above 'r' down by 1
@@ -582,7 +585,7 @@ int main() {
                 lock_piece(board, color_board, currentPiece, rotation, pieceX, dropY, &piecesPlaced);
                 canHold = true;
 
-                int cleared = clear_lines(board, color_board);
+                int cleared = clear_lines(board, color_board, garbageCleared);
                 bool allClear = is_board_empty(board);
 
                 // Calculate & route attack
