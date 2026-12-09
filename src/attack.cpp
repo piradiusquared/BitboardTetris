@@ -3,16 +3,14 @@
 #include "board.h"
 
 #include <cmath>
+#include <iostream>
 
 using namespace Constants;
 
 int calculate_attack(AttackStatePlayer& state, int linesCleared, bool isSpin, bool isMini, bool isAllClear) {
     if (linesCleared == 0) {
-        // Breaking B2B? If you want TETR.IO S2 Surge, release surge here if state.b2bChain >= 3
+        // only breaks combo
         state.combo = -1;
-        if (state.b2bCount >= 4) {
-            return state.b2bCount;            
-        }
         return 0;
     }
 
