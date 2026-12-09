@@ -224,7 +224,7 @@ void update_garbage_timers(AttackStatePlayer& state, float dt) {
 
 constexpr float DAS = 0.11f; // in ms
 constexpr float ARR = 0.0f; // <= 0 for instant 
-constexpr float SDF = 200.0f; // <= 0 for instant
+constexpr float SDF = 0.0f; // <= 0 for instant
 constexpr float GRAVITY = 1.0f;
 int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
 
@@ -237,6 +237,9 @@ float matchTime = 0.0f;
 int piecesPlaced = 0;
 int totalAttack = 0;
 int garbageCleared = 0;
+
+// rotation logic
+bool lastMoveRotate = false;
 
 
 // Convert BitBoard row/col to screen coordinates
@@ -354,6 +357,8 @@ int main() {
                 piecesPlaced = 0;
                 totalAttack = 0;
                 garbageCleared = 0;
+
+                lastMoveRotate = false;
             }
 
             // das and arr
@@ -367,11 +372,15 @@ int main() {
                 heldDir = -1;
                 dasTimer = 0.0f;
                 arrTimer = 0.0f;
+
+                lastMoveRotate = false;
             } else if (rightPress) {
                 if (!is_colliding(board, currentPiece, rotation, pieceX + 1, pieceY)) pieceX++;
                 heldDir = 1;
                 dasTimer = 0.0f;
                 arrTimer = 0.0f;
+
+                lastMoveRotate = false;
             }
 
             if (heldDir == -1 && !leftDown)  heldDir = rightDown ? 1 : 0;
@@ -402,36 +411,41 @@ int main() {
 
             // sdf and gravity logic
             if (IsKeyDown(KEY_DOWN) && SDF == 0.0f) {
-                pieceY = get_drop_y(board, currentPiece, rotation, pieceX, pieceY);
-                gravTimer = 0.0f;
-            } else {
-                float sdfRate = IsKeyDown(KEY_DOWN) ? SDF : 1.0f;
-                gravTimer += dt * sdfRate;
-
-                while (gravTimer >= GRAVITY) {
-                    gravTimer -= gravTimer;
-                    if (!is_colliding(board, currentPiece, rotation, pieceX, pieceY + 1)) {
-                        pieceY++;
-                    } else {
-                        // add piece lock logic here
-                        break;
-                    }
-                    
+                int newY = get_drop_y(board, currentPiece, rotation, pieceX, pieceY);
+                if (newY != pieceY) {
+                    lastMoveRotate = false;
                 }
-            }
+                pieceY = newY;
+                gravTimer = 0.0f;
+
+            } 
+            // } else {
+                // float sdfRate = IsKeyDown(KEY_DOWN) ? SDF : 1.0f;
+                // gravTimer += dt * sdfRate;
+
+                // while (gravTimer >= GRAVITY) {
+                //     gravTimer -= gravTimer;
+                //     if (!is_colliding(board, currentPiece, rotation, pieceX, pieceY + 1)) {
+                //         pieceY++;
+                //     } else {
+                //         // add piece lock logic here
+                //         break;
+                //     }
+                // }
+            // }
 
             if (IsKeyPressed(KEY_UP)) {
                 int nextRot = (rotation + 1) % 4;
-                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY);
+                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
             }
             if (IsKeyPressed(KEY_LEFT_SHIFT)) {
                 int r = (rotation - 1) % 4;
                 int nextRot = (r < 0) ? (r + 4) : r;
-                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY);
+                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
             }
             if (IsKeyPressed(KEY_W)) {
                 int nextRot = (rotation + 2) % 4;
-                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY);
+                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
             }
             if (IsKeyPressed(KEY_SPACE)) {
                 lock_piece(board, color_board, currentPiece, rotation, pieceX, pieceY, &piecesPlaced);
@@ -457,6 +471,7 @@ int main() {
                     cout << "Game over topped out" << "\n";
                     exit(1);
                 }
+                lastMoveRotate = false;
             }
 
             if (IsKeyPressed(KEY_A)) {
@@ -473,6 +488,7 @@ int main() {
                     pieceX = 3; pieceY = 0; rotation = 0;
                     canHold = false;
                 }
+                lastMoveRotate = false;
             }
 
         }
@@ -549,10 +565,11 @@ int main() {
         float vs = ((totalAttack + garbageCleared) / safeTime) * 100.0f;
         float app = float(totalAttack) / float(max(piecesPlaced, 1)); // float point exception
 
-        DrawText(TextFormat("%d, PPS: %.1f/S", piecesPlaced, pps), statX, statY + 75, 16, WHITE);
-        DrawText(TextFormat("%d, APM: %.1f/M", totalAttack, apm), statX, statY + 95, 16, WHITE);
-        DrawText(TextFormat("VS: %.1f", vs), statX, statY + 115, 16, WHITE);
-        DrawText(TextFormat("APP: %.2f", app), statX, statY + 135, 16, WHITE);
+        DrawText(TextFormat("%d, %.1f/S", piecesPlaced, pps), statX, statY + 75, 16, WHITE);
+        DrawText(TextFormat("%d, %.1f/M", totalAttack, apm), statX, statY + 95, 16, WHITE);
+        DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
+        DrawText(TextFormat("%.1f APP", app), statX, statY + 135, 16, WHITE);
+        DrawText(TextFormat("%d lastmoverotate", lastMoveRotate), statX, statY + 150, 16, WHITE);
         
 
         if (isPaused) {
