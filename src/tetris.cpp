@@ -17,20 +17,27 @@
 using namespace std;
 using namespace Constants;
 
-int get_rotate_idx(int from, int to) {
-    if (from == 0 && to == 1) return 0;
-    if (from == 1 && to == 0) return 1;
-    if (from == 1 && to == 2) return 2;
-    if (from == 2 && to == 1) return 3;
-    if (from == 2 && to == 3) return 4;
-    if (from == 3 && to == 2) return 5;
-    if (from == 3 && to == 0) return 6;
-    if (from == 0 && to == 3) return 7;
+/**
+ * 1: R
+ * 2: 2
+ * 3: L
+ * 0: 0
+ */
 
-    if (from == 0 && to == 2) return 0;
-    if (from == 1 && to == 3) return 1;
-    if (from == 2 && to == 0) return 2;
-    if (from == 3 && to == 1) return 3;
+int get_rotate_idx(int from, int to) {
+    if (from == 0 && to == 1) return 0; // 0 -> R
+    if (from == 1 && to == 0) return 1; // R -> 0
+    if (from == 1 && to == 2) return 2; // R -> 2
+    if (from == 2 && to == 1) return 3; // 2 -> R
+    if (from == 2 && to == 3) return 4; // 2 -> L
+    if (from == 3 && to == 2) return 5; // L -> 2
+    if (from == 3 && to == 0) return 6; // L -> 0
+    if (from == 0 && to == 3) return 7; // 0 -> L
+
+    if (from == 0 && to == 2) return 8; // 0 -> 2
+    if (from == 1 && to == 3) return 9; // R -> L
+    if (from == 2 && to == 0) return 10; // 2 -> 0
+    if (from == 3 && to == 1) return 11; // L -> R
 
     return -1; // shouldnt happen
 }
@@ -69,26 +76,54 @@ bool is_colliding(const BitBoard& board, PieceType type, int rot, int pieceX, in
     return false; // Valid placement
 }
 
-bool try_rotate(const BitBoard& board, PieceType type, int& rotation, int rotationNext, int& pieceX, int& pieceY) {
+bool try_rotate(const BitBoard& board, PieceType type, int& rotation, int rotationNext, int& pieceX, int& pieceY, bool& lastMoveRotate, int& lastKickIdx) {
     // O cannot rotate
     if (type == PIECE_O) {
-        return true;
+        return false;
     }
-
     int rotateIdx = get_rotate_idx(rotation, rotationNext);
-    for (int i = 0; i < 5; i++) {
-        RotationVec kick = (type == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
-        
-        int testX = pieceX + kick.x;
-        int testY = pieceY + kick.y;
+    if (rotateIdx < 8) {
+        for (int i = 0; i < 5; i++) {
+            RotationVec kick = (type == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
+            
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
 
-        if (!is_colliding(board, type, rotationNext, testX, testY)) {
-            pieceX = testX;
-            pieceY = testY;
-            rotation = rotationNext;
-            return true;
+            if (!is_colliding(board, type, rotationNext, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = rotationNext;
+                lastMoveRotate = true;
+                lastKickIdx = i;
+                return true;
+            }
+        }
+    } else {
+        rotateIdx -= 8;
+        int testLimit = 2; // for S, Z, I
+        if (type == PIECE_L || type == PIECE_J || type == PIECE_T) {
+            testLimit = 6;
+        }
+        for (int i = 0; i < testLimit; i++) {
+            RotationVec kick = KICKS_OE[rotateIdx][i];
+
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
+            if (type == PIECE_I && i == 1) {
+                testX = pieceX + 1; // minor detail in 180 kick table for I piece
+            }
+
+            if (!is_colliding(board, type, rotationNext, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = rotationNext;
+                lastMoveRotate = true;
+                lastKickIdx = i;
+                return true;
+            }
         }
     }
+
 
     return false; // cannot rotate
 }
@@ -240,7 +275,72 @@ int garbageCleared = 0;
 
 // rotation logic
 bool lastMoveRotate = false;
+int lastKickIdx = -1;
 
+struct SpinResult {
+    bool isSpin = false;
+    bool isMini = false;
+};
+
+SpinResult check_tspin(const BitBoard& board, int pieceX, int dropY, int rot, int lastKickIndex) {
+    SpinResult res;
+
+    // T-piece center in our 4x4 grid is always (+1, +1)
+    int cx = pieceX + 1;
+    int cy = dropY + 1;
+
+    // 4 diagonal corners ordered clockwise:
+    // 0: Top-Left, 1: Top-Right, 2: Bottom-Right, 3: Bottom-Left
+    const int dx[4] = { -1,  1,  1, -1 };
+    const int dy[4] = { -1, -1,  1,  1 };
+
+    bool cornerOccupied[4] = { false, false, false, false };
+    int occupiedCount = 0;
+
+    for (int i = 0; i < 4; i++) {
+        int x = cx + dx[i];
+        int y = cy + dy[i];
+
+        // Left/Right walls and Floor count as occupied! (Open air above row 0 does not)
+        bool outOfBounds = (x < 0 || x >= BOARD_COL || y >= BOARD_ROW);
+        bool filled      = (y >= 0) && board.is_filled(x, y);
+
+        if (outOfBounds || filled) {
+            cornerOccupied[i] = true;
+            occupiedCount++;
+        }
+    }
+
+    if (occupiedCount >= 3) {
+        res.isSpin = true;
+
+        // Front corners (the 2 corners on the side the T-stem points toward)
+        bool front1 = cornerOccupied[rot];
+        bool front2 = cornerOccupied[(rot + 1) % 4];
+
+        // Full T-Spin if BOTH front corners are filled, OR if SRS Kick Test #5 (index 4) was used!
+        if ((front1 && front2) || lastKickIndex == 4) {
+            res.isMini = false; // Full T-Spin (TSS / TSD / TST)
+        } else {
+            res.isMini = true;  // T-Spin Mini
+        }
+    } else {
+        // Optional TETR.IO (All-Mini+ / T-Spins+) edge case:
+        // If a T-piece has < 3 corners filled but is completely immobile, it counts as a Mini!
+        bool immobile =
+            is_colliding(board, PIECE_T, rot, pieceX - 1, dropY) &&
+            is_colliding(board, PIECE_T, rot, pieceX + 1, dropY) &&
+            is_colliding(board, PIECE_T, rot, pieceX, dropY - 1) &&
+            is_colliding(board, PIECE_T, rot, pieceX, dropY + 1);
+
+        if (immobile) {
+            res.isSpin = true;
+            res.isMini = true;
+        }
+    }
+
+    return res;
+}
 
 // Convert BitBoard row/col to screen coordinates
 int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
@@ -351,7 +451,7 @@ int main() {
 
                 dasTimer = 0.0f;
                 arrTimer = 0.0f;
-                gravTimer = 0.0f;
+                // gravTimer = 0.0f;
 
                 matchTime = 0.0f;
                 piecesPlaced = 0;
@@ -359,6 +459,7 @@ int main() {
                 garbageCleared = 0;
 
                 lastMoveRotate = false;
+                lastKickIdx = -1;
             }
 
             // das and arr
@@ -416,7 +517,7 @@ int main() {
                     lastMoveRotate = false;
                 }
                 pieceY = newY;
-                gravTimer = 0.0f;
+                // gravTimer = 0.0f;
 
             } 
             // } else {
@@ -436,28 +537,56 @@ int main() {
 
             if (IsKeyPressed(KEY_UP)) {
                 int nextRot = (rotation + 1) % 4;
-                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
+                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY, lastMoveRotate, lastKickIdx);
             }
             if (IsKeyPressed(KEY_LEFT_SHIFT)) {
                 int r = (rotation - 1) % 4;
                 int nextRot = (r < 0) ? (r + 4) : r;
-                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
+                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY, lastMoveRotate, lastKickIdx);
             }
             if (IsKeyPressed(KEY_W)) {
                 int nextRot = (rotation + 2) % 4;
-                if (try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY)) lastMoveRotate = true;
+                try_rotate(board, currentPiece, rotation, nextRot, pieceX, pieceY, lastMoveRotate, lastKickIdx);
             }
             if (IsKeyPressed(KEY_SPACE)) {
-                lock_piece(board, color_board, currentPiece, rotation, pieceX, pieceY, &piecesPlaced);
+                int dropY = get_drop_y(board, currentPiece, rotation, pieceX, pieceY);
+
+                // Falling 1+ rows during a hard drop cancels spin status
+                if (dropY > pieceY) {
+                    lastMoveRotate = false;
+                }
+
+
+                SpinResult spin;
+
+                if (lastMoveRotate && currentPiece != PIECE_O) {
+                    if (currentPiece == PIECE_T) {
+                        spin = check_tspin(board, pieceX, dropY, rotation, lastKickIdx);
+                        // Put your 3-corner T-Spin check here using (pieceX, dropY)
+                    } else {
+                        // All-Spin (All-Mini+) immobile check at (pieceX, dropY)
+                        bool immobile =
+                            is_colliding(board, currentPiece, rotation, pieceX - 1, dropY) &&
+                            is_colliding(board, currentPiece, rotation, pieceX + 1, dropY) &&
+                            is_colliding(board, currentPiece, rotation, pieceX, dropY - 1) &&
+                            is_colliding(board, currentPiece, rotation, pieceX, dropY + 1);
+
+                        if (immobile) {
+                            spin.isSpin = true;
+                            spin.isMini = true;
+                        }
+                    }
+                }
+
+                // Lock the piece at dropY, then clear lines
+                lock_piece(board, color_board, currentPiece, rotation, pieceX, dropY, &piecesPlaced);
                 canHold = true;
-                
+
                 int cleared = clear_lines(board, color_board);
                 bool allClear = is_board_empty(board);
-                bool isSpin = false;
-                bool isMini = false;
 
-                int attack = calculate_attack(playerState, cleared, isSpin, isMini, allClear);
-                // printf("attack: %d\n", attack); //debug
+                // Calculate & route attack
+                int attack = calculate_attack(playerState, cleared, spin.isSpin, spin.isMini, allClear);
                 totalAttack += attack;
                 resolve_garbage_and_attack(board, color_board, playerState, opponentState, cleared, attack);
 
