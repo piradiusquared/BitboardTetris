@@ -75,6 +75,10 @@ void push_garbage_lines(
     int hole_col, 
     uint8_t garbage_color_id = TEST_COLOR_ID //TODO: change test colour id
 ) {
+    if (board.rows[0] != 0) { // prevent buffer overflow (i.e. side blocks pushed beyond row 40)
+        printf("game over\n");
+        exit(1);
+    }
     for (int i = 0; i < count; i++) {
         // Shift all rows UPWARDS (towards row 0 ceiling)
         for (int r = 0; r < BOARD_ROW - 1; r++) {
