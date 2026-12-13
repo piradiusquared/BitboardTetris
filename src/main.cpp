@@ -27,7 +27,6 @@ float dasTimer = 0.0f;
 float arrTimer = 0.0f;
 float gravTimer = 0.0f;
 
-float matchTime = 0.0f;
 
 // update garbage timers?
 
