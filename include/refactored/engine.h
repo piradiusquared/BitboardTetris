@@ -5,8 +5,10 @@
 struct BitBoard {
     // Row 0..19: Hidden above ceiling
     // Row 20..39: Visible 10x20 board
-    array<uint16_t, Constants::BOARD_ROW> rows = {0};
-    array<uint64_t, Constants::BOARD_COL> cols = {0}; // fit 40 bits
+    std::array<uint16_t, Constants::BOARD_ROW> rows = {0};
+    std::array<uint64_t, Constants::BOARD_COL> cols = {0}; // fit 40 bits
+
+    uint64_t garbageRowMask = 0; // 40 bits to track which is garbage
 
     bool is_filled(int col, int row) const;
 
@@ -25,11 +27,17 @@ struct AttackState {
     int b2bChain;
 };
 
+struct GarbagePacket {
+    int lines;
+    int hole_col;
+    float delayTimer;
+};
+
 struct GameState {
     // Board and piece
 
     BitBoard board;
-    PieceType currentPiece;
+    PieceType currentPiece = PIECE_N;
     int pieceX = 0;
     int pieceY = 0;
     int rotation = 0;
@@ -40,39 +48,38 @@ struct GameState {
     // Queue and hold
     PieceType holdPiece = PIECE_N;
     bool canHold = true; // defaults true, holdable
-    deque<PieceType> bag;
+    std::deque<PieceType> bag;
 
     // Attack and stats
-    AttackState attackState;
-    deque<GarbagePacket> incGarbage;
+    AttackState attackState = {0};
+    std::deque<GarbagePacket> incGarbage;
 
-    int piecesPlaced;
-    int totalAttack;
+    int piecesPlaced = 0;
+    int totalAttack = 0;
+    int garbageCleared = 0;
     
-    bool isGameOver;
+    bool isGameOver = false;
 };
 
 // Functions
-bool is_colliding(GameState& state);
-// const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
+bool is_colliding(const GameState& state); // read only
+bool is_colliding(const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
 
+int get_rotate_idx(int from, int to);
 bool try_rotate(GameState& state, int rotationNext);
-    // const BitBoard& board, PieceType pieceType, int& rotation, 
-    // int rotationNext, int& pieceX, int& pieceY, 
-    // bool& lastMoveRotate, int& lastKickIdx);
-int get_drop_y(GameState& state);
-    // const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
-void lock_piece(GameState& state);
-    // BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
-int clear_lines(GameState& state, int& garbageCleared);
-    // BitBoard& board, int& garbageCleared);
 
-SpinResult check_tspin(GameState& state, int dropY);
-    // const BitBoard& board, int pieceX, int dropY, int rotation, int lastKickIdx);
-SpinResult check_allspin(GameState& state, int dropY);
-    // const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int dropY);
+int get_drop_y(const GameState& state);
+void lock_piece(GameState& state);
+
+int clear_lines(GameState& state);
+
+SpinResult check_tspin(const GameState& state, int dropY);
+SpinResult check_allspin(const GameState& state, int dropY);
 
 int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
-    // AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear);
 void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
-    // BitBoard& board, AttackState& state, AttackState& opponentState, int linesCleared, int attackGen);
+
+// Helpers
+
+void swap(int *a, int *b);
+void fillBag(GameState& state);
