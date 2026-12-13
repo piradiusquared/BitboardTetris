@@ -59,6 +59,8 @@ struct GameState {
     int garbageCleared = 0;
     
     bool isGameOver = false;
+    float matchTime = 0.0f;
+
 };
 
 // Functions
@@ -78,6 +80,7 @@ SpinResult check_allspin(const GameState& state, int dropY);
 
 int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
 void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
+void update_garbage_timers(GameState& state, float dt);
 
 // Helpers
 
