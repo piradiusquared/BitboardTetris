@@ -164,3 +164,116 @@ void lock_piece(GameState& state)
     }
     state.piecesPlaced += 1;
 }
+
+int clear_lines(GameState& state)
+{
+    int lines_cleared = 0;
+
+    // Scan from bottom row (21) up to top row (0)
+    for (int r = Constants::BOARD_ROW - 1; r >= 0; r--) {
+        if (state.board.is_row_full(r)) {
+            if (state.board.garbageRowMask & (1ULL << r)) {
+                state.garbageCleared++;
+            }
+            lines_cleared++;
+
+            // Shift all rows above 'r' down by 1
+            for (int y = r; y > 0; y--) {
+                // Shift BitBoard row
+                state.board.rows[y] = state.board.rows[y - 1];
+
+                // Shift Color Grid row
+                // for (int x = 0; x < BOARD_COL; x++) {
+                //     color_board[y][x] = color_board[y - 1][x];
+                // }
+            }
+
+            // Clear top row (row 0)
+            state.board.rows[0] = 0;
+            // for (int x = 0; x < Constants::BOARD_COL; x++) {
+            //     color_board[0][x] = 7; //empty colour
+            // }
+
+            // Re-check current row index (since a new row shifted down into index 'r')
+            r++; 
+        }
+    }
+    return lines_cleared;
+}
+
+SpinResult check_tspin(const GameState& state, int dropY)
+{
+    SpinResult res;
+
+    // T-piece center in our 4x4 grid is always (+1, +1)
+    int cx = state.pieceX + 1;
+    int cy = dropY + 1;
+
+    // 4 diagonal corners ordered clockwise:
+    // 0: Top-Left, 1: Top-Right, 2: Bottom-Right, 3: Bottom-Left
+    const int dx[4] = { -1,  1,  1, -1 };
+    const int dy[4] = { -1, -1,  1,  1 };
+
+    bool cornerOccupied[4] = { false, false, false, false };
+    int occupiedCount = 0;
+
+    for (int i = 0; i < 4; i++) {
+        int x = cx + dx[i];
+        int y = cy + dy[i];
+
+        // Left/Right walls and Floor count as occupied! (Open air above row 0 does not)
+        bool outOfBounds = (x < 0 || x >= Constants::BOARD_COL || y >= Constants::BOARD_ROW);
+        bool filled      = (y >= 0) && state.board.is_filled(x, y);
+
+        if (outOfBounds || filled) {
+            cornerOccupied[i] = true;
+            occupiedCount++;
+        }
+    }
+
+    if (occupiedCount >= 3) {
+        res.isSpin = true;
+
+        // Front corners (the 2 corners on the side the T-stem points toward)
+        bool front1 = cornerOccupied[state.rotation];
+        bool front2 = cornerOccupied[(state.rotation + 1) % 4];
+
+        // Full T-Spin if BOTH front corners are filled, OR if SRS Kick Test #5 (index 4) was used!
+        if ((front1 && front2) || state.lastKickIdx == 4) {
+            res.isMini = false; // Full T-Spin (TSS / TSD / TST)
+        } else {
+            res.isMini = true;  // T-Spin Mini
+        }
+    } else {
+        // All-Mini+ / T-Spins+ edge case:
+        // If a T-piece has < 3 corners filled but is completely immobile, it counts as a Mini!
+        bool immobile =
+            is_colliding(state.board, PIECE_T, state.rotation, state.pieceX - 1, dropY) &&
+            is_colliding(state.board, PIECE_T, state.rotation, state.pieceX + 1, dropY) &&
+            is_colliding(state.board, PIECE_T, state.rotation, state.pieceX, dropY - 1) &&
+            is_colliding(state.board, PIECE_T, state.rotation, state.pieceX, dropY + 1);
+
+        if (immobile) {
+            res.isSpin = true;
+            res.isMini = true;
+        }
+    }
+
+    return res;
+}
+
+SpinResult check_allspin(const GameState& state, int dropY)
+{
+    SpinResult res;
+     bool immobile = // can make this modular
+        is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX - 1, dropY) &&
+        is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX + 1, dropY) &&
+        is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX, dropY - 1) &&
+        is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX, dropY + 1);
+
+    if (immobile) {
+        res.isSpin = true;
+        res.isMini = true;
+    }
+    return res;
+}
