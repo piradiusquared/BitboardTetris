@@ -3,6 +3,10 @@
  * 
  */
 
+#include <stdio.h>
+#include <math.h>
+#include <algorithm>
+
 #include "constants.h"
 #include "engine.h"
 
@@ -188,6 +192,10 @@ int clear_lines(GameState& state)
                 // }
             }
 
+            uint64_t above = state.board.garbageRowMask & ((1ULL << r) - 1);
+            uint64_t below = state.board.garbageRowMask & ~((1ULL << (r + 1)) - 1);
+            state.board.garbageRowMask = below | (above << 1);
+
             // Clear top row (row 0)
             state.board.rows[0] = 0;
             // for (int x = 0; x < Constants::BOARD_COL; x++) {
@@ -276,4 +284,155 @@ SpinResult check_allspin(const GameState& state, int dropY)
         res.isMini = true;
     }
     return res;
+}
+
+int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear)
+{
+    if (linesCleared == 0) {
+        // only breaks combo
+        state.attackState.combo = -1;
+        return 0;
+    }
+
+    state.attackState.combo++;
+    bool b2bEligible = (linesCleared == 4) || spinResult.isSpin || isAllClear;
+
+    // Base Attack Table
+    int base = 0;
+    if (spinResult.isSpin) {
+        if (spinResult.isMini) {
+            base = (linesCleared == 2) ? 1 : 0; // Mini Single=0, Mini Double=1
+        } else {
+            if (linesCleared == 1) base = 2;      // TSS
+            else if (linesCleared == 2) base = 4; // TSD
+            else if (linesCleared == 3) base = 6; // TST
+        }
+    } else {
+        if (linesCleared == 1) base = 0;      // Single
+        else if (linesCleared == 2) base = 1; // Double
+        else if (linesCleared == 3) base = 2; // Triple
+        else if (linesCleared == 4) base = 4; // Quad
+    }
+
+    // Back-to-Back Bonus (+1 when chaining)
+    int surgeBonus = 0;
+    if (b2bEligible) {
+        state.attackState.b2bChain++;
+        if (state.attackState.b2bChain >= 2) {
+            base += 1; // Standard +1 B2B bonus
+        }
+    } else {
+        // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
+        if (state.attackState.b2bChain >= 4) {
+            surgeBonus = state.attackState.b2bChain;
+        }
+        state.attackState.b2bChain = 0;
+    }
+
+    // Combo Multiplier
+    int totalAttack = 0;
+    if (base == 0) {
+        // Singles use a gentle logarithmic scale during combos
+        totalAttack = (int)floor(log1p(1.25 * state.attackState.combo));
+    } else {
+        float multiplier = 1.0f + (0.25f * state.attackState.combo);
+        totalAttack = (int)floor(base * multiplier);
+    }
+
+    // Add Surge & Perfect Clear Bonus
+    totalAttack += surgeBonus;
+    if (isAllClear) {
+        totalAttack += 5; // S2 all clear
+    }
+
+    return totalAttack;    
+}
+
+/**
+ * Must sync colour board after use
+ */
+void push_garbage_lines(GameState& state, int count, int hole_col, uint8_t garbage_color_id = TEST_COLOR_ID)
+{
+    for (int i = 0; i < count; i++) {
+        if (state.board.rows[0] != 0) { // prevent buffer overflow (i.e. side blocks pushed beyond row 40)
+            state.isGameOver = true;
+            return;
+        }
+        // Shift all rows UPWARDS (towards row 0 ceiling)
+        for (int r = 0; r < Constants::BOARD_ROW - 1; r++) {
+            state.board.rows[r] = state.board.rows[r + 1];
+
+            // for (int c = 0; c < Constants::BOARD_COL; c++) {
+            //     color_board[r][c] = color_board[r + 1][c];
+            // }
+        }
+        state.board.garbageRowMask = (state.board.garbageRowMask >> 1) | (1ULL << Constants::BOARD_ROW - 1);
+
+        // Generate Bitmask for 9 filled blocks + 1 hole at hole_col
+        uint16_t garbage_mask = Constants::ROW_MASK & ~(1 << hole_col);
+        state.board.rows[Constants::BOARD_ROW - 1] = garbage_mask;
+
+        // Assign GRAY color to garbage row (leaving hole_col empty)
+        // for (int c = 0; c < Constants::BOARD_COL; c++) {
+        //     if (c == hole_col) {
+        //         color_board[Constants::BOARD_ROW - 1][c] = EMPTY_COLOR_ID; // 7 (Black)
+        //     } else {
+        //         color_board[Constants::BOARD_ROW - 1][c] = garbage_color_id; // GRAY
+        //     }
+        // }
+    }
+}
+
+
+void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
+{
+    if (linesCleared > 0) {
+        // Cancel our own incoming garbage first (FIFO)
+        while (attackSent > 0 && !state.incGarbage.empty()) {
+            GarbagePacket& front = state.incGarbage.front();
+            if (attackSent >= front.lines) {
+                attackSent -= front.lines;
+                state.incGarbage.pop_front();
+            } else {
+                front.lines -= attackSent;
+                attackSent = 0;
+            }
+        }
+
+        // Send leftover lines to opponent as ONE clean packet (shared hole_col)
+        if (attackSent > 0) {
+            int hole = rand() % Constants::BOARD_COL;
+            opponentState.incGarbage.push_back({ attackSent, hole, 0.5f });
+        }
+    } else {
+        // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
+        int capRemaining = 8;
+
+        while (capRemaining > 0 && !state.incGarbage.empty()) {
+            GarbagePacket& front = state.incGarbage.front();
+
+            // Stop if the front packet is still traveling in the buffer
+            if (front.delayTimer > 0.0f) break;
+
+            int linesToTank = std::min(front.lines, capRemaining);
+            push_garbage_lines(state, linesToTank, front.hole_col);
+            // sync colour board
+
+            front.lines -= linesToTank;
+            capRemaining -= linesToTank;
+
+            if (front.lines == 0) {
+                state.incGarbage.pop_front();
+            }
+        }
+    }
+}
+
+void update_garbage_timers(GameState& state, float dt)
+{
+    for (auto& packet : state.incGarbage) {
+        if (packet.delayTimer > 0.0f) {
+            packet.delayTimer = std::max(0.0f, packet.delayTimer - dt);
+        }
+    }
 }
