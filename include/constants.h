@@ -43,7 +43,7 @@ struct PieceData {
     uint16_t shape[4][4];
 };
 
-constexpr array<PieceData, 7> PIECES = {{
+constexpr std::array<PieceData, 7> PIECES = {{
     // 0. I-PIECE
     {{{0b0000, 0b1111, 0b0000, 0b0000},
       {0b0100, 0b0100, 0b0100, 0b0100},
