@@ -436,3 +436,64 @@ void update_garbage_timers(GameState& state, float dt)
         }
     }
 }
+
+bool is_completely_above_visible(GameState& state, int dropY)
+{
+    const PieceData& data = PIECES[state.currentPiece];
+
+    constexpr uint16_t CENTER_4_MASK = 0b0001111000; // check only middle 4 rows
+    bool centre = false;
+
+    for (int r = 0; r < 4; r++) {
+        uint16_t row_mask = data.shape[state.rotation][r];
+        if (row_mask == 0) {
+            continue;
+        }
+        if (dropY + r >= 20) {
+            return false;
+        }
+        
+        uint16_t shifted = (state.pieceX >= 0) ? (row_mask << state.pieceX) : (row_mask >> (-state.pieceX));
+        if (shifted & CENTER_4_MASK) {
+            centre = true;
+        }
+    }
+
+    return centre;
+}
+
+/**
+ * Helper for fillBag. Randomises numbers 0 through 6
+ */
+void swap(int *a, int *b)
+{
+    int temp = *a;
+    *a = *b;
+    *b = temp;
+}
+
+/**
+ * Fisher yates shuffle for bag randomisation.
+ */
+void fillBag(std::deque<PieceType> *bag)
+{
+    int temp[7] = {0, 1, 2, 3, 4, 5, 6};
+
+
+    for (int i = 6; i > 0; i--) {
+        int j = rand() % (i + 1);
+        swap(&temp[i], &temp[j]);   
+    }
+
+    for (int i : temp) {
+        bag->push_back((PieceType) i);
+    }
+}
+
+bool is_board_empty(GameState& state)
+{
+    for (int r = 0; r < Constants::BOARD_ROW; r++) {
+        if (state.board.rows[r] != 0) return false;
+    }
+    return true;
+}

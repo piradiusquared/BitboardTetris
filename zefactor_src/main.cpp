@@ -75,6 +75,8 @@ int main()
         }
     }
 
+    GameState state = {0};
+
     while (!WindowShouldClose()) {
 
         if (IsKeyPressed(KEY_ESCAPE)) {

@@ -74,6 +74,7 @@ int get_drop_y(const GameState& state);
 void lock_piece(GameState& state);
 
 int clear_lines(GameState& state);
+bool is_board_empty(GameState& state);
 
 SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);
@@ -83,6 +84,8 @@ void push_garbage_lines(GameState& state, int count, int hole_col, uint8_t garba
 
 void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
 void update_garbage_timers(GameState& state, float dt);
+
+bool is_completely_above_visible(GameState& state, int dropY);
 
 // Helpers
 
