@@ -58,7 +58,7 @@ int main()
 {
     GameState state = {0};
 
-    printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
+    printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
     printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\n", state.lastKickIdx, state.holdPiece, state.canHold);
 
     printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);

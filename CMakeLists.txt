@@ -8,10 +8,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(raylib REQUIRED)
 
 add_executable(tetris
-    zefactor_src/main.cpp
-    zefactor_src/engine.cpp
+    src/main.cpp
+    src/engine.cpp
 )
 
-target_include_directories(tetris PRIVATE ./zefactor_include)
+target_include_directories(tetris PRIVATE ./include)
 
 target_link_libraries(tetris PRIVATE raylib)
