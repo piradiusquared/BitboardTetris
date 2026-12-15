@@ -351,7 +351,7 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
 /**
  * Must sync colour board after use
  */
-void push_garbage_lines(GameState& state, int count, int hole_col, uint8_t garbage_color_id = TEST_COLOR_ID)
+void push_garbage_lines(GameState& state, int count, int hole_col)
 {
     for (int i = 0; i < count; i++) {
         if (state.board.rows[0] != 0) { // prevent buffer overflow (i.e. side blocks pushed beyond row 40)
@@ -496,4 +496,18 @@ bool is_board_empty(GameState& state)
         if (state.board.rows[r] != 0) return false;
     }
     return true;
+}
+
+bool BitBoard::is_filled(int col, int row) const {
+    if (col < 0 || col >= Constants::BOARD_COL || row < 0 || row >= Constants::BOARD_ROW) return false;
+    return (rows[row] & (1 << col)) != 0;
+}
+
+bool BitBoard::is_row_full(int r) const {
+    return rows[r] == 0b1111111111;
+}
+
+void BitBoard::reset() {
+    rows = {0};
+    cols = {0};
 }

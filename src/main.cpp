@@ -28,9 +28,6 @@ float arrTimer = 0.0f;
 float gravTimer = 0.0f;
 
 
-// update garbage timers?
-
-
 void sync_color_board_from_bitboard(
     const BitBoard& board, 
     uint8_t color_board[BOARD_ROW][BOARD_COL],
@@ -55,6 +52,26 @@ void sync_color_board_from_bitboard(
 int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
 int row_to_py(int row) { return MARGIN_TOP + ((row - 20) * CELL_SIZE); }
 
+
+//testing 
+int main()
+{
+    GameState state = {0};
+
+    printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
+    printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\n", state.lastKickIdx, state.holdPiece, state.canHold);
+
+    printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);
+    
+    return (0);
+}
+
+
+
+
+
+
+/*
 int main() 
 {
     srand(time(NULL)); // random seed for bags
@@ -180,3 +197,4 @@ int main()
     CloseWindow(); // make menu later
     return (0);
 }
+*/

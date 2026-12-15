@@ -37,7 +37,7 @@ struct GameState {
     // Board and piece
 
     BitBoard board;
-    PieceType currentPiece = PIECE_N;
+    PieceType currentPiece = PieceType::PIECE_N;
     int pieceX = 0;
     int pieceY = 0;
     int rotation = 0;
@@ -46,7 +46,7 @@ struct GameState {
     int lastKickIdx = 0;
 
     // Queue and hold
-    PieceType holdPiece = PIECE_N;
+    PieceType holdPiece = PieceType::PIECE_N;
     bool canHold = true; // defaults true, holdable
     std::deque<PieceType> bag;
 
@@ -80,7 +80,7 @@ SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);
 
 int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
-void push_garbage_lines(GameState& state, int count, int hole_col, uint8_t garbage_color_id = TEST_COLOR_ID);
+void push_garbage_lines(GameState& state, int count, int hole_col);
 
 void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
 void update_garbage_timers(GameState& state, float dt);
