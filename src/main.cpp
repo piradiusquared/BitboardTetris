@@ -10,23 +10,11 @@
 #include <time.h> // time
 
 #include "raylib.h"
-#include "engine.h"
 #include "constants.h"
+#include "engine.h"
 
 using namespace std;
 using namespace Constants;
-
-constexpr float DAS = 0.11f; // in ms
-int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
-
-constexpr float ARR = 0.0f; // <= 0 for instant 
-constexpr float SDF = 0.0f; // <= 0 for instant
-// constexpr float GRAVITY = 1.0f; // Disabled for now
-
-float dasTimer = 0.0f;
-float arrTimer = 0.0f;
-float gravTimer = 0.0f;
-
 
 void sync_color_board_from_bitboard(
     const BitBoard& board, 
@@ -53,16 +41,153 @@ int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
 int row_to_py(int row) { return MARGIN_TOP + ((row - 20) * CELL_SIZE); }
 
 
+// local constants
+constexpr float DAS = 0.11f; // in ms
+int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
+
+constexpr float ARR = 0.0f; // <= 0 for instant 
+constexpr float SDF = 0.0f; // <= 0 for instant
+// constexpr float GRAVITY = 1.0f; // Disabled for now
+
+float dasTimer = 0.0f;
+float arrTimer = 0.0f;
+float gravTimer = 0.0f;
+
 //testing 
 int main()
 {
-    GameState state = {0};
+    srand(time(NULL)); // random bag seeding
+
+    float dasTimer = 0.0f;
+    float arrTimer = 0.0f;
+
+    GameState state = init_state();
+    AttackState opponentState = {0};
 
     printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
-    printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\n", state.lastKickIdx, state.holdPiece, state.canHold);
+    printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\ncurrenpiece: %d\n", state.lastKickIdx, state.holdPiece, state.canHold, state.currentPiece);
 
     printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f\n", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);
     
+
+    const int screenWidth = MARGIN_LEFT + (BOARD_COL * CELL_SIZE) + BOX_GAP + BOX_WIDTH + 32;
+    const int screenHeight = MARGIN_TOP + (20 * CELL_SIZE) + 40; // 20 visible rows + margins
+
+    InitWindow(screenWidth, screenHeight, "Bitboard tetris");
+    SetExitKey(KEY_NULL);
+    SetTargetFPS(60);
+    bool isPaused = false;
+
+    while (!WindowShouldClose()) {
+
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            isPaused = !isPaused;
+        }
+
+        if (!isPaused) {
+            float dt = std::min(GetFrameTime(), 0.05f);
+            update_garbage_timers(state, dt);
+            state.matchTime += dt;
+
+            // reset
+            if (IsKeyPressed(KEY_R)) {
+                reset_state(state);
+            }
+
+            bool leftPress = IsKeyPressed(KEY_LEFT);
+            bool rightPress = IsKeyPressed(KEY_RIGHT);
+            bool leftHeld = IsKeyDown(KEY_LEFT);
+            bool rightHeld = IsKeyDown(KEY_RIGHT);
+
+            if (leftPress) {
+                if (!is_colliding(state.board, state.currentPiece, 
+                    state.rotation, state.pieceX - 1, state.pieceY)) {
+                        state.pieceX--;
+                    }
+                heldDir = -1;
+                dasTimer = 0.0f;
+                arrTimer = 0.0f;
+
+                state.lastMoveRotate = false;
+            } else if (rightPress) {
+                if (!is_colliding(state.board, state.currentPiece, 
+                    state.rotation, state.pieceX + 1, state.pieceY)) {
+                        state.pieceX++;
+                    }
+                heldDir = 1;
+                dasTimer = 0.0f;
+                arrTimer = 0.0f;
+
+                state.lastMoveRotate = false;
+            }
+
+            if (heldDir == -1 && !leftHeld)  heldDir = rightHeld ? 1 : 0;
+            if (heldDir ==  1 && !rightHeld) heldDir = leftHeld ? -1 : 0;
+
+            if (heldDir == 0) {
+                dasTimer = 0.0f;
+                arrTimer = 0.0f;
+            } else {
+                dasTimer += dt;
+                if (dasTimer >= DAS) {
+                    if (ARR <= 0.0f) {
+                        // 0 ARR: Instant snap to wall
+                        while (!is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX + heldDir, state.pieceY)) {
+                            state.pieceX += heldDir;
+                        }
+                    } else {
+                        arrTimer += dt;
+                        while (arrTimer >= ARR) {
+                            arrTimer -= ARR;
+                            if (!is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX + heldDir, state.pieceY)) {
+                                state.pieceX += heldDir;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (IsKeyDown(KEY_DOWN) && SDF == 0.0f) {
+                int newY = get_drop_y(state);
+                if (newY != state.pieceY) {
+                    state.lastMoveRotate = false;
+                }
+                state.pieceY = newY;
+            }
+        }
+
+
+        // raylib rendering
+        BeginDrawing();
+        ClearBackground(GetColor(0x0C0C0CFF)); // background color (make constant)
+        int boardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
+
+        // draw hold box
+        // draw next box
+        // draw garbage meter
+
+    
+        // outline and placed blocks
+        // for (int row = 2; row < BOARD_ROW; row++) {
+        //     for (int col = 0; col < BOARD_COL; col++) {
+        //         int px = col_to_px(col);
+        //         int py = row_to_py(row);
+
+        //         uint8_t color_id = colour_board[row][col];
+
+        //         if (color_id >= 0) {
+        //             // draw placed blocks
+        //             DrawRectangle(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[color_id]);
+        //         } else {
+        //             // otherwise draw the outline
+        //             DrawRectangleLines(px, py, CELL_SIZE, CELL_SIZE, GetColor(0x1F1F1FFF));
+        //         }
+        //     }
+        // }
+        EndDrawing();
+    }
+    
+    CloseWindow();
     return (0);
 }
 

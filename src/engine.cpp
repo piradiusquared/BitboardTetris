@@ -475,7 +475,7 @@ void swap(int *a, int *b)
 /**
  * Fisher yates shuffle for bag randomisation.
  */
-void fillBag(std::deque<PieceType> *bag)
+void fillBag(GameState& state)
 {
     int temp[7] = {0, 1, 2, 3, 4, 5, 6};
 
@@ -486,7 +486,7 @@ void fillBag(std::deque<PieceType> *bag)
     }
 
     for (int i : temp) {
-        bag->push_back((PieceType) i);
+        state.bag.push_back((PieceType) i);
     }
 }
 
@@ -510,4 +510,49 @@ bool BitBoard::is_row_full(int r) const {
 void BitBoard::reset() {
     rows = {0};
     cols = {0};
+}
+
+GameState init_state()
+{
+    GameState state = {0};
+    state.board.reset(); // reset the board
+
+    fillBag(state);
+    fillBag(state);
+    state.currentPiece = state.bag.front();
+    state.bag.pop_front();
+
+    state.pieceX = 3;
+    state.pieceY = 18;
+    state.rotation = 0;
+
+    state.attackState = {0};
+
+    return state;
+}
+
+void reset_state(GameState& state)
+{
+    state.board.reset();
+    state.currentPiece = PieceType::PIECE_N;
+    state.pieceX = 0;
+    state.pieceY = 0;
+    state.rotation = 0;
+
+    state.lastMoveRotate = false;
+    state.lastKickIdx = 0;
+
+    state.holdPiece = PieceType::PIECE_N;
+    state.canHold = true;
+    state.bag.clear();
+
+    state.attackState = {0};
+    state.incGarbage.clear();
+
+    state.piecesPlaced = 0;
+    state.totalAttack = 0;
+    state.garbageCleared = 0;
+
+    state.isGameOver = false;
+    state.matchTime = 0.0f;
 }
