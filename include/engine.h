@@ -91,3 +91,10 @@ bool is_completely_above_visible(GameState& state, int dropY);
 
 void swap(int *a, int *b);
 void fillBag(GameState& state);
+
+
+// qol
+
+GameState init_state();
+
+void reset_state(GameState& state);
