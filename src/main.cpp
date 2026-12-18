@@ -62,7 +62,7 @@ int main()
     float arrTimer = 0.0f;
 
     GameState state = init_state();
-    AttackState opponentState = {0};
+    GameState opponentState = init_state();
 
     printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
     printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\ncurrenpiece: %d\n", state.lastKickIdx, state.holdPiece, state.canHold, state.currentPiece);
@@ -83,16 +83,14 @@ int main()
         if (IsKeyPressed(KEY_ESCAPE)) {
             isPaused = !isPaused;
         }
+        if (IsKeyPressed(KEY_R)) { //test 
+            reset_state(state);
+        }
 
-        if (!isPaused) {
+        if (!isPaused && !state.isGameOver) {
             float dt = std::min(GetFrameTime(), 0.05f);
             update_garbage_timers(state, dt);
             state.matchTime += dt;
-
-            // reset
-            if (IsKeyPressed(KEY_R)) {
-                reset_state(state);
-            }
 
             bool leftPress = IsKeyPressed(KEY_LEFT);
             bool rightPress = IsKeyPressed(KEY_RIGHT);
@@ -103,6 +101,7 @@ int main()
                 if (!is_colliding(state.board, state.currentPiece, 
                     state.rotation, state.pieceX - 1, state.pieceY)) {
                         state.pieceX--;
+                        // state.lastMoveRotate = false; // test this
                     }
                 heldDir = -1;
                 dasTimer = 0.0f;
@@ -113,6 +112,7 @@ int main()
                 if (!is_colliding(state.board, state.currentPiece, 
                     state.rotation, state.pieceX + 1, state.pieceY)) {
                         state.pieceX++;
+                        // state.lastMoveRotate = false;
                     }
                 heldDir = 1;
                 dasTimer = 0.0f;
@@ -153,6 +153,92 @@ int main()
                     state.lastMoveRotate = false;
                 }
                 state.pieceY = newY;
+            }
+
+            if (IsKeyPressed(KEY_UP)) {
+                int nextRot = (state.rotation + 1) % 4;
+                try_rotate(state, nextRot);
+            }
+            if (IsKeyPressed(KEY_LEFT_SHIFT)) {
+                int r = (state.rotation - 1) % 4;
+                int nextRot = (r < 0) ? (r + 4) : r;
+                try_rotate(state, nextRot);
+            }
+            if (IsKeyPressed(KEY_W)) {
+                int nextRot = (state.rotation + 2) % 4;
+                try_rotate(state, nextRot);
+            }
+
+            if (IsKeyPressed(KEY_SPACE)) {
+                int dropY = get_drop_y(state);
+
+                if (dropY > state.pieceY) {
+                    state.lastMoveRotate = false;
+                }
+
+                SpinResult spin;
+
+                if (state.lastMoveRotate && state.currentPiece != PIECE_O) {
+                    if (state.currentPiece == PIECE_T) {
+                        spin = check_tspin(state, dropY);
+                        // Put your 3-corner T-Spin check here using (pieceX, dropY)
+                    } else {
+                        // All-Spin (All-Mini+) immobile check at (pieceX, dropY)
+                        spin = check_allspin(state, dropY);
+                    }
+                }
+
+                bool aboveClutchY = is_completely_above_visible(state, dropY);
+                lock_piece(state);
+                state.canHold = true;
+
+                int cleared = clear_lines(state);
+                bool allclear = is_board_empty(state);
+
+                if (aboveClutchY) {
+                    if (cleared == 0) {
+                        state.isGameOver = true;
+                    } else {
+                        printf("clutch\n");
+                        // clutch alert
+                    }
+                }
+
+                int attack = calculate_attack(state, cleared, spin, allclear);
+                state.totalAttack += attack;
+                resolve_garbage_and_attack(state, opponentState, cleared, attack);
+
+                if (state.bag.size() <= 7) {
+                    fillBag(state);
+                }
+                state.currentPiece = state.bag.front();
+                state.bag.pop_front();
+                state.pieceX = 3;
+                state.pieceY = 18;
+                state.rotation = 0;
+                if (is_colliding(state)) {
+                    state.isGameOver = true;
+                }
+                state.lastMoveRotate = false;
+            }
+
+            if (IsKeyPressed(KEY_A)) {
+                if (state.canHold) {
+                    if (state.holdPiece == PieceType::PIECE_N) {
+                        state.holdPiece = state.currentPiece;
+                        state.currentPiece = state.bag.front();
+                        state.bag.pop_front();
+                    } else {
+                        PieceType temp = state.currentPiece;
+                        state.currentPiece = state.holdPiece;
+                        state.holdPiece = temp;
+                    }
+                    state.pieceX = 3;
+                    state.pieceY = 18;
+                    state.rotation = 0;
+                    state.canHold = false;
+                }
+                state.lastMoveRotate = false;
             }
         }
 
