@@ -74,7 +74,7 @@ void draw_next_box(std::deque<PieceType> nextQueue, int boardRight, int boardTop
 
     // Draw all 5 upcoming pieces
     int centerX = x + (BOX_WIDTH / 2);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 5 && i < (int)nextQueue.size(); i++) {
         int centerY = y + HEADER_H + (i * slotH) + (slotH / 2);
         draw_preview_piece(nextQueue[i], centerX, centerY, PREVIEW_CELL_SIZE, colors[nextQueue[i]]);
     }
@@ -104,5 +104,107 @@ void draw_garbage_meter(const std::deque<GarbagePacket> incGarbage, int boardLef
 
         DrawRectangle(barX, currentY - packetHeight, barW, packetHeight - 2, barColor);
         currentY -= packetHeight;
+    }
+}
+
+int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
+int row_to_py(int row) { return MARGIN_TOP + ((row - 20) * CELL_SIZE); }
+
+void draw_ghost_piece(GameState state)
+{
+    const PieceData& activeData = PIECES[state.currentPiece];
+    int ghostY = get_drop_y(state);
+    for (int r = 0; r < 4; r++) {
+        uint16_t row_mask = activeData.shape[state.rotation][r];
+        for (int c = 0; c < 4; c++) {
+            if (row_mask & (1 << c)) {
+                int drawX = col_to_px(state.pieceX + c);
+                int drawY = row_to_py(state.pieceY + r);
+                int drawGhost = row_to_py(ghostY + r);
+
+                // Draw piece mino (will render above MARGIN_TOP if pieceY + r < 2)
+                DrawRectangle(drawX + 1, drawY + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[state.currentPiece]);
+                DrawRectangle(drawX + 1, drawGhost + 1, CELL_SIZE - 2, CELL_SIZE - 2, Fade(PIECE_COLORS[state.currentPiece], 0.25f));
+            }
+        }
+    }
+}
+
+
+void display_stats(GameState state, GameState opponentState)
+{
+    int totalSent = 0;
+    for (const auto& p : opponentState.incGarbage) totalSent += p.lines;
+
+    // Draw live stats below the Hold box
+    int statX = MARGIN_LEFT - BOX_WIDTH - BOX_GAP;
+    int statY = MARGIN_TOP + 140;
+    DrawText(TextFormat("COMBO: %d", std::max(0, state.attackState.combo)), statX, statY, 16, WHITE);
+    DrawText(TextFormat("B2B: %d", state.attackState.b2bChain), statX, statY + 25, 16, GOLD);
+    DrawText(TextFormat("SENT: %d", totalSent), statX, statY + 50, 16, SKYBLUE);
+
+    float safeTime = std::max(0.001f, state.matchTime);
+    float pps = state.piecesPlaced / safeTime;
+    float apm = (state.totalAttack / safeTime) * 60.0f;
+    float vs = ((state.totalAttack + state.garbageCleared) / safeTime) * 100.0f;
+    float app = float(state.totalAttack) / float(std::max(state.piecesPlaced, 1)); // float point exception
+
+    DrawText(TextFormat("%d, %.1f/S", state.piecesPlaced, pps), statX, statY + 75, 16, WHITE);
+    DrawText(TextFormat("%d, %.1f/M", state.totalAttack, apm), statX, statY + 95, 16, WHITE);
+    DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
+    DrawText(TextFormat("%.1f APP", app), statX, statY + 135, 16, WHITE);
+    DrawText(TextFormat("%d lastmoverotate", state.lastMoveRotate), statX, statY + 150, 16, WHITE);
+    
+}
+
+
+void ui_lock_piece(const GameState& state, uint8_t color_board[Constants::BOARD_ROW][Constants::BOARD_COL], int dropY) {
+    const PieceData& data = PIECES[state.currentPiece];
+    for (int r = 0; r < 4; r++) {
+        uint16_t row_mask = data.shape[state.rotation][r];
+        int boardY = dropY + r;
+        if (boardY < 0 || boardY >= Constants::BOARD_ROW) continue;
+
+        for (int c = 0; c < 4; c++) {
+            if (row_mask & (1 << c)) {
+                int boardX = state.pieceX + c;
+                if (boardX >= 0 && boardX < Constants::BOARD_COL) {
+                    color_board[boardY][boardX] = (uint8_t)state.currentPiece;
+                }
+            }
+        }
+    }
+}
+
+void ui_clear_lines(const GameState& state, uint8_t color_board[Constants::BOARD_ROW][Constants::BOARD_COL]) {
+    for (int r = 0; r < Constants::BOARD_ROW; r++) {
+        if (state.board.is_row_full(r)) {
+            for (int y = r; y > 0; y--) {
+                for (int x = 0; x < Constants::BOARD_COL; x++) {
+                    color_board[y][x] = color_board[y - 1][x];
+                }
+            }
+            for (int x = 0; x < Constants::BOARD_COL; x++) {
+                color_board[0][x] = EMPTY_COLOR_ID;
+            }
+        }
+    }
+}
+
+void ui_push_garbage(const GameState& state, uint8_t color_board[Constants::BOARD_ROW][Constants::BOARD_COL], int linesTanked) {
+    if (linesTanked <= 0) return;
+
+    // 1. Shift existing colors up by linesTanked
+    for (int r = 0; r < Constants::BOARD_ROW - linesTanked; r++) {
+        for (int c = 0; c < Constants::BOARD_COL; c++) {
+            color_board[r][c] = color_board[r + linesTanked][c];
+        }
+    }
+
+    // 2. Paint the new bottom rows by checking which bits are filled in state.board
+    for (int r = Constants::BOARD_ROW - linesTanked; r < Constants::BOARD_ROW; r++) {
+        for (int c = 0; c < Constants::BOARD_COL; c++) {
+            color_board[r][c] = state.board.is_filled(c, r) ? TEST_COLOR_ID : EMPTY_COLOR_ID;
+        }
     }
 }
