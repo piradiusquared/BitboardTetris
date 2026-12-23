@@ -80,9 +80,9 @@ SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);
 
 int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
-void push_garbage_lines(GameState& state, int count, int hole_col);
+int push_garbage_lines(GameState& state, int count, int hole_col);
 
-void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
+int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
 void update_garbage_timers(GameState& state, float dt);
 
 bool is_completely_above_visible(GameState& state, int dropY);

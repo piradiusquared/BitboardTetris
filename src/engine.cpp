@@ -87,7 +87,7 @@ bool try_rotate(GameState& state, int direction)
             int testX = state.pieceX + kick.x;
             int testY = state.pieceY + kick.y;
 
-            if (!is_colliding(state)) {
+            if (!is_colliding(state.board, state.currentPiece, direction, testX, testY)) {
                 state.pieceX = testX;
                 state.pieceY = testY;
                 state.rotation = direction;
@@ -112,7 +112,7 @@ bool try_rotate(GameState& state, int direction)
                 testX = state.pieceX + 1; // minor detail in 180 kick table for I piece
             }
 
-            if (!is_colliding(state.board, state.currentPiece, state.rotation, testX, testY)) {
+            if (!is_colliding(state.board, state.currentPiece, direction, testX, testY)) {
                 state.pieceX = testX;
                 state.pieceY = testY;
                 state.rotation = direction;
@@ -351,40 +351,29 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
 /**
  * Must sync colour board after use
  */
-void push_garbage_lines(GameState& state, int count, int hole_col)
+int push_garbage_lines(GameState& state, int count, int hole_col)
 {
     for (int i = 0; i < count; i++) {
         if (state.board.rows[0] != 0) { // prevent buffer overflow (i.e. side blocks pushed beyond row 40)
             state.isGameOver = true;
-            return;
+            return i;
         }
         // Shift all rows UPWARDS (towards row 0 ceiling)
         for (int r = 0; r < Constants::BOARD_ROW - 1; r++) {
             state.board.rows[r] = state.board.rows[r + 1];
-
-            // for (int c = 0; c < Constants::BOARD_COL; c++) {
-            //     color_board[r][c] = color_board[r + 1][c];
-            // }
         }
-        state.board.garbageRowMask = (state.board.garbageRowMask >> 1) | (1ULL << Constants::BOARD_ROW - 1);
+        state.board.garbageRowMask = (state.board.garbageRowMask >> 1) | (1ULL << (Constants::BOARD_ROW - 1));
 
         // Generate Bitmask for 9 filled blocks + 1 hole at hole_col
         uint16_t garbage_mask = Constants::ROW_MASK & ~(1 << hole_col);
         state.board.rows[Constants::BOARD_ROW - 1] = garbage_mask;
-
-        // Assign GRAY color to garbage row (leaving hole_col empty)
-        // for (int c = 0; c < Constants::BOARD_COL; c++) {
-        //     if (c == hole_col) {
-        //         color_board[Constants::BOARD_ROW - 1][c] = EMPTY_COLOR_ID; // 7 (Black)
-        //     } else {
-        //         color_board[Constants::BOARD_ROW - 1][c] = garbage_color_id; // GRAY
-        //     }
-        // }
     }
+
+    return count;
 }
 
 
-void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
+int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
 {
     if (linesCleared > 0) {
         // Cancel our own incoming garbage first (FIFO)
@@ -404,9 +393,11 @@ void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int 
             int hole = rand() % Constants::BOARD_COL;
             opponentState.incGarbage.push_back({ attackSent, hole, 0.5f });
         }
+        return 0;
     } else {
         // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
         int capRemaining = 8;
+        int totalTanked = 0;
 
         while (capRemaining > 0 && !state.incGarbage.empty()) {
             GarbagePacket& front = state.incGarbage.front();
@@ -415,16 +406,20 @@ void resolve_garbage_and_attack(GameState& state, GameState& opponentState, int 
             if (front.delayTimer > 0.0f) break;
 
             int linesToTank = std::min(front.lines, capRemaining);
-            push_garbage_lines(state, linesToTank, front.hole_col);
-            // sync colour board
+            int pushed = push_garbage_lines(state, linesToTank, front.hole_col);
+            
+            totalTanked += pushed;
+            if (state.isGameOver) break;
 
-            front.lines -= linesToTank;
-            capRemaining -= linesToTank;
+            front.lines -= pushed;
+            capRemaining -= pushed;
 
             if (front.lines == 0) {
                 state.incGarbage.pop_front();
             }
         }
+
+        return totalTanked;
     }
 }
 
@@ -534,10 +529,6 @@ GameState init_state()
 void reset_state(GameState& state)
 {
     state.board.reset();
-    state.currentPiece = PieceType::PIECE_N;
-    state.pieceX = 0;
-    state.pieceY = 0;
-    state.rotation = 0;
 
     state.lastMoveRotate = false;
     state.lastKickIdx = 0;
@@ -546,7 +537,16 @@ void reset_state(GameState& state)
     state.canHold = true;
     state.bag.clear();
 
-    state.attackState = {0};
+    fillBag(state);
+    fillBag(state);
+    state.currentPiece = state.bag.front();
+    state.bag.pop_front();
+    state.pieceX = 3;
+    state.pieceY = 18;
+    state.rotation = 0;
+
+
+    state.attackState = AttackState{};
     state.incGarbage.clear();
 
     state.piecesPlaced = 0;
