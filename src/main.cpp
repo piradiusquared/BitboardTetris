@@ -61,10 +61,10 @@ int main()
     GameState state = init_state();
     GameState opponentState = init_state();
 
-    printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
-    printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\ncurrenpiece: %d\n", state.lastKickIdx, state.holdPiece, state.canHold, state.currentPiece);
+    // printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
+    // printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\ncurrenpiece: %d\n", state.lastKickIdx, state.holdPiece, state.canHold, state.currentPiece);
 
-    printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f\n", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);
+    // printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f\n", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);
     
 
     const int screenWidth = MARGIN_LEFT + (BOARD_COL * CELL_SIZE) + BOX_GAP + BOX_WIDTH + 32;
@@ -251,6 +251,16 @@ int main()
                     state.canHold = false;
                 }
                 state.lastMoveRotate = false;
+            }
+
+            // garbage testing
+
+            if (IsKeyPressed(KEY_G)) { // 4 line garbage
+                state.incGarbage.push_back({ 4, rand() % BOARD_COL, 0.5f });
+            }
+
+            if (IsKeyPressed(KEY_H)) {
+                state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
         }
 
