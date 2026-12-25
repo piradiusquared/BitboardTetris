@@ -7,8 +7,8 @@
 using namespace std;
 
 struct BitBoard {
-    // Row 0..1: Hidden above ceiling
-    // Row 2..21: Visible 10x20 board
+    // Row 0..19: Hidden above ceiling
+    // Row 20..21: Visible 10x20 board
     array<uint16_t, Constants::BOARD_ROW> rows = {0};
     array<uint16_t, Constants::BOARD_COL> cols = {0};
 

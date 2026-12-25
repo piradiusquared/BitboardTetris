@@ -1,0 +1,100 @@
+#pragma once
+
+#include "constants.h"
+
+struct BitBoard {
+    // Row 0..19: Hidden above ceiling
+    // Row 20..39: Visible 10x20 board
+    std::array<uint16_t, Constants::BOARD_ROW> rows = {0};
+    std::array<uint64_t, Constants::BOARD_COL> cols = {0}; // fit 40 bits
+
+    uint64_t garbageRowMask = 0; // 40 bits to track which is garbage
+
+    bool is_filled(int col, int row) const;
+
+    bool is_row_full(int r) const;
+
+    void reset();
+};
+
+struct SpinResult {
+    bool isSpin = false;
+    bool isMini = false;
+};
+
+struct AttackState {
+    int combo = -1;
+    int b2bChain;
+};
+
+struct GarbagePacket {
+    int lines;
+    int hole_col;
+    float delayTimer;
+};
+
+struct GameState {
+    // Board and piece
+
+    BitBoard board;
+    PieceType currentPiece = PieceType::PIECE_N;
+    int pieceX = 0;
+    int pieceY = 0;
+    int rotation = 0;
+
+    bool lastMoveRotate = false;
+    int lastKickIdx = 0;
+
+    // Queue and hold
+    PieceType holdPiece = PieceType::PIECE_N;
+    bool canHold = true; // defaults true, holdable
+    std::deque<PieceType> bag;
+
+    // Attack and stats
+    AttackState attackState = {0};
+    std::deque<GarbagePacket> incGarbage;
+
+    int piecesPlaced = 0;
+    int totalAttack = 0;
+    int garbageCleared = 0;
+    
+    bool isGameOver = false;
+    float matchTime = 0.0f;
+
+};
+
+// Functions
+bool is_colliding(const GameState& state); // read only
+bool is_colliding(const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
+
+int get_rotate_idx(int from, int to);
+bool try_rotate(GameState& state, int rotationNext);
+
+int get_drop_y(const GameState& state);
+void lock_piece(GameState& state);
+
+int clear_lines(GameState& state);
+bool is_board_empty(GameState& state);
+
+SpinResult check_tspin(const GameState& state, int dropY);
+SpinResult check_allspin(const GameState& state, int dropY);
+
+int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
+int push_garbage_lines(GameState& state, int count, int hole_col);
+
+int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
+void update_garbage_timers(GameState& state, float dt);
+
+bool is_completely_above_visible(GameState& state, int dropY);
+
+// Helpers
+
+void swap(int *a, int *b);
+void fillBag(GameState& state);
+
+
+// qol
+
+GameState init_state();
+
+void reset_state(GameState& state);

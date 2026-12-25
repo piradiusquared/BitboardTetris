@@ -5,11 +5,9 @@
 #include <deque>
 #include "raylib.h"
 
-using namespace std;
-
 namespace Constants {
     inline constexpr int BOARD_COL = 10;
-    inline constexpr int BOARD_ROW = 22; // Row 0..1 = Hidden Spawn Rows, Row 2..21 = Visible Rows
+    inline constexpr int BOARD_ROW = 40; // Row 0..1 = Hidden Spawn Rows, Row 2..21 = Visible Rows
     inline constexpr uint16_t ROW_MASK = 0x03FF;
 };
 
@@ -45,7 +43,7 @@ struct PieceData {
     uint16_t shape[4][4];
 };
 
-constexpr array<PieceData, 7> PIECES = {{
+constexpr std::array<PieceData, 7> PIECES = {{
     // 0. I-PIECE
     {{{0b0000, 0b1111, 0b0000, 0b0000},
       {0b0100, 0b0100, 0b0100, 0b0100},
@@ -141,17 +139,3 @@ constexpr int PREVIEW_CELL_SIZE = 22;
 constexpr int BOX_WIDTH = 120;
 constexpr int HEADER_H = 24;
 constexpr int BOX_GAP = 16;
-
-
-// attack and garbage
-struct GarbagePacket {
-    int lines;
-    int hole_col;
-    float delayTimer;
-};
-
-struct AttackStatePlayer {
-    int combo = -1;
-    int b2bCount = 0;
-    deque<GarbagePacket> incGarbage;
-};

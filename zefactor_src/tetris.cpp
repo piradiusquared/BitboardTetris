@@ -345,9 +345,33 @@ SpinResult check_tspin(const BitBoard& board, int pieceX, int dropY, int rot, in
     return res;
 }
 
+bool is_completely_above_visible(PieceType type, int rot, int dropY, int pieceX) {
+    const PieceData& data = PIECES[type];
+
+    constexpr uint16_t CENTER_4_MASK = 0b0001111000; // check only middle 4 rows
+    bool centre = false;
+
+    for (int r = 0; r < 4; r++) {
+        uint16_t row_mask = data.shape[rot][r];
+        if (row_mask == 0) {
+            continue;
+        }
+        if (dropY + r >= 20) {
+            return false;
+        }
+        
+        uint16_t shifted = (pieceX >= 0) ? (row_mask << pieceX) : (row_mask >> (-pieceX));
+        if (shifted & CENTER_4_MASK) {
+            centre = true;
+        }
+    }
+
+    return centre;
+}
+
 // Convert BitBoard row/col to screen coordinates
 int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
-int row_to_py(int row) { return MARGIN_TOP + ((row - 2) * CELL_SIZE); }
+int row_to_py(int row) { return MARGIN_TOP + ((row - 20) * CELL_SIZE); }
 
 bool is_board_empty(const BitBoard& board) {
     for (int r = 0; r < BOARD_ROW; r++) {
@@ -391,7 +415,7 @@ int main() {
     bag.pop_front();
 
     int pieceX = 3;
-    int pieceY = 0; 
+    int pieceY = 18; 
     int rotation = 0;
 
     AttackStatePlayer playerState = {0};
@@ -446,7 +470,7 @@ int main() {
                 bag.pop_front();
 
                 pieceX = 3;
-                pieceY = 0; 
+                pieceY = 18; 
                 rotation = 0;
 
                 playerState = {0};
@@ -559,7 +583,6 @@ int main() {
                     lastMoveRotate = false;
                 }
 
-
                 SpinResult spin;
 
                 if (lastMoveRotate && currentPiece != PIECE_O) {
@@ -581,12 +604,23 @@ int main() {
                     }
                 }
 
-                // Lock the piece at dropY, then clear lines
+                // check clutch, lock pieces, then clear lines
+                bool aboveClutchY = is_completely_above_visible(currentPiece, rotation, dropY, pieceX);
                 lock_piece(board, color_board, currentPiece, rotation, pieceX, dropY, &piecesPlaced);
                 canHold = true;
 
                 int cleared = clear_lines(board, color_board, garbageCleared);
                 bool allClear = is_board_empty(board);
+
+                if (aboveClutchY) {
+                    if (cleared == 0) {
+                        cout << "game over topped out\n";
+                        exit(1);
+                    } else {
+                        printf("clutch\n");
+                        //clutch notice
+                    }
+                }
 
                 // Calculate & route attack
                 int attack = calculate_attack(playerState, cleared, spin.isSpin, spin.isMini, allClear);
@@ -598,7 +632,7 @@ int main() {
                 }
                 currentPiece = bag.front();
                 bag.pop_front();
-                pieceX = 3; pieceY = 0; rotation = 0;
+                pieceX = 3; pieceY = 18; rotation = 0;
                 if (is_colliding(board, currentPiece, rotation, pieceX, pieceY)) {
                     cout << "Game over topped out" << "\n";
                     exit(1);
@@ -617,7 +651,7 @@ int main() {
                         currentPiece = holdPiece;
                         holdPiece = temp;
                     }
-                    pieceX = 3; pieceY = 0; rotation = 0;
+                    pieceX = 3; pieceY = 18; rotation = 0;
                     canHold = false;
                 }
                 lastMoveRotate = false;
