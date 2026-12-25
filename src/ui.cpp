@@ -36,7 +36,7 @@ void draw_preview_piece(PieceType type, int centerX, int centerY, int cellSize, 
     }
 }
 
-void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color colors[]) {
+void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color colors[], bool canHold) {
     int x = boardLeft - BOX_WIDTH - BOX_GAP;
     int y = boardTop;
     int bodyH = 86;
@@ -54,7 +54,11 @@ void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color
     if (holdPiece >= 0 && holdPiece < 7) {
         int centerX = x + (BOX_WIDTH / 2);
         int centerY = y + HEADER_H + (bodyH / 2);
-        draw_preview_piece(holdPiece, centerX, centerY, PREVIEW_CELL_SIZE, colors[holdPiece]);
+        if (canHold) {
+            draw_preview_piece(holdPiece, centerX, centerY, PREVIEW_CELL_SIZE, colors[holdPiece]);
+        } else {
+            draw_preview_piece(holdPiece, centerX, centerY, PREVIEW_CELL_SIZE, colors[8]);
+        }
     }
 }
 

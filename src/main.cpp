@@ -262,6 +262,25 @@ int main()
             if (IsKeyPressed(KEY_H)) {
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
+
+            // if (IsKeyPressed(KEY_K)) { // clutch testing
+            //     state.board.reset();
+            //     // Row 19 (above ceiling): cols 0..2 and 7..9 filled, middle 3..6 open
+            //     state.board.rows[19] = 0b1110000111;
+            //     // Row 20 (top visible row): support blocks under cols 3..6 so I-piece stops at row 19!
+            //     state.board.rows[20] = 0b0001111000;
+
+            //     // Sync colourBoard to match (wipe to 7 first, then sync)
+            //     for (int r = 0; r < Constants::BOARD_ROW; r++)
+            //         for (int c = 0; c < Constants::BOARD_COL; c++) colour_board[r][c] = 7;
+            //     sync_color_board_from_bitboard(state.board, colour_board);
+
+            //     // Spawn a horizontal I-piece right above the gap
+            //     state.currentPiece = PIECE_I;
+            //     state.pieceX = 3;
+            //     state.pieceY = 18;
+            //     state.rotation = 0;
+            // }
         }
 
 
@@ -270,7 +289,7 @@ int main()
         ClearBackground(GetColor(0x0C0C0CFF)); // background color (make constant)
         int boardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
 
-        draw_hold_box(state.holdPiece, MARGIN_LEFT, MARGIN_TOP, PIECE_COLORS);
+        draw_hold_box(state.holdPiece, MARGIN_LEFT, MARGIN_TOP, PIECE_COLORS, state.canHold);
         draw_next_box(state.bag, boardRight, MARGIN_TOP, PIECE_COLORS);
         draw_garbage_meter(state.incGarbage, MARGIN_LEFT, MARGIN_TOP);
 
@@ -310,6 +329,18 @@ int main()
             DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
 
             const char* hint = "Press ESC to Resume";
+            int hintWidth = MeasureText(hint, 18);
+            DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
+        }
+
+        if (state.isGameOver) {
+            DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
+
+            const char* title = "GAME OVER";
+            int titleWidth = MeasureText(title, 40);
+            DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
+
+            const char* hint = "Press R to Restart";
             int hintWidth = MeasureText(hint, 18);
             DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
         }
