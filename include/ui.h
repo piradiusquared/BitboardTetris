@@ -7,7 +7,7 @@
 int col_to_px(int col);
 int row_to_py(int row);
 
-void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color colors[]);
+void draw_hold_box(PieceType holdPiece, int boardLeft, int boardTop, const Color colors[], bool canHold);
 
 void draw_next_box(std::deque<PieceType> nextQueue, int boardRight, int boardTop, const Color colors[]);
 
