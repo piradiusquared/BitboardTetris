@@ -11,6 +11,7 @@ add_executable(tetris
     src/main.cpp
     src/engine.cpp
     src/ui.cpp
+    src/ai.cpp
 )
 
 target_include_directories(tetris PRIVATE ./include)

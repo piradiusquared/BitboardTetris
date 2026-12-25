@@ -13,6 +13,7 @@
 #include "constants.h"
 #include "engine.h"
 #include "ui.h"
+#include "ai.h"
 
 using namespace std;
 using namespace Constants;
