@@ -125,7 +125,7 @@ bool try_rotate(GameState& state, int direction)
     return false;
 }
 
-bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int pieceX, int pieceY, int direction)
+bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction)
 {
     if (currentPiece == PIECE_O) { // o cannot rotate
         return false;

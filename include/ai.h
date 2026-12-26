@@ -1,6 +1,9 @@
 #pragma once
 
 #include "constants.h"
+#include "engine.h"
+
+#include <vector>
 
 struct Movement {
     int x;
@@ -12,4 +15,4 @@ void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::a
 
 int max_height(const std::array<uint32_t, Constants::BOARD_COL> cols);
 
-std::vector<Movement> moveSearch(GameState& state)
+std::vector<Movement> moveSearch(GameState& state);

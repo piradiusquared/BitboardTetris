@@ -8,6 +8,7 @@
 #include <stdio.h> // NULL, printf
 #include <stdlib.h> // srand
 #include <time.h> // time
+#include <vector>
 
 #include "raylib.h"
 #include "constants.h"
@@ -239,7 +240,13 @@ int main()
                 //     printf("%b\n", columns[i]);
                 // }
                 // printf("Max length: %d\n", max_height(columns));
+                std::vector<Movement> validMoves = moveSearch(state);
                 
+                printf("Total moves: %ld\n", validMoves.size());
+                printf("Printing first 8 moves:\n");
+                for (int i = 0; i < 8; i++) {
+                    printf("X: %d, Y: %d, R: %d\n", validMoves[i].x, validMoves[i].y, validMoves[i].r);
+                }
             }
 
             if (IsKeyPressed(KEY_A)) {

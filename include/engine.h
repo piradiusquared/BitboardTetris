@@ -100,5 +100,5 @@ GameState init_state();
 void reset_state(GameState& state);
 
 
-// alternative parameter functions
-bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int pieceX, int pieceY, int direction);
+// overloads
+bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction);

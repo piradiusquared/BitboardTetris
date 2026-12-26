@@ -77,7 +77,7 @@ std::vector<Movement> moveSearch(GameState& state)
         Movement curr = toTest.front();
         toTest.pop();
 
-        printf("X: %d, Y: %d, R: %d\n", curr.x, curr.y, curr.r);
+        // printf("X: %d, Y: %d, R: %d\n", curr.x, curr.y, curr.r);
 
         // add in: x + 1, x - 1, y + 1, CW, CCW, 180. 6 total new "nodes"
         if (is_colliding(state.board, state.currentPiece, curr.r, curr.x, curr.y + 1)) {
