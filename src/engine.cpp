@@ -125,6 +125,58 @@ bool try_rotate(GameState& state, int direction)
     return false;
 }
 
+bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int pieceX, int pieceY, int direction)
+{
+    if (currentPiece == PIECE_O) { // o cannot rotate
+        return false;
+    }
+
+    int rotateIdx = get_rotate_idx(rotation, direction);
+    if (rotateIdx < 8) {
+        for (int i = 0; i < 5; i++) {
+            RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
+
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
+
+            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = direction;
+                // lastMoveRotate = true;
+                // lastKickIdx = i;
+                return true;
+            }
+        }
+    } else {
+        rotateIdx -= 8;
+        int testLimit = 2; // for S, Z, I
+        if (currentPiece == PIECE_L || currentPiece == PIECE_J || currentPiece == PIECE_T) {
+            testLimit = 6;
+        }
+
+        for (int i = 0; i < testLimit; i++) {
+            RotationVec kick = KICKS_OE[rotateIdx][i];
+
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
+            if (currentPiece == PIECE_I && i == 1) {
+                testX = pieceX + 1; // minor detail in 180 kick table for I piece
+            }
+
+            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = direction;
+                // lastMoveRotate = true;
+                // lastKickIdx = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 int get_drop_y(const GameState& state)
 {
     int test_y = state.pieceY;
