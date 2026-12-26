@@ -40,6 +40,47 @@ void sync_color_board_from_bitboard(
     }
 }
 
+void commit_placement(GameState& state, GameState& opponentState,
+    uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL], 
+    int dropY, SpinResult spin)
+{
+    bool aboveClutchY = is_completely_above_visible(state, dropY);
+    ui_lock_piece(state, colourBoard, dropY);
+    lock_piece(state);
+
+    state.canHold = true;
+    ui_clear_lines(state, colourBoard);
+    int cleared = clear_lines(state);
+    bool allclear = is_board_empty(state);
+
+    if (aboveClutchY) {
+        if (cleared == 0) {
+            state.isGameOver = true;
+        } else {
+            printf("clutch\n");
+            // clutch alert
+        }
+    }
+
+    int attack = calculate_attack(state, cleared, spin, allclear);
+    state.totalAttack += attack;
+    int totalTanked = resolve_garbage_and_attack(state, opponentState, cleared, attack);
+    ui_push_garbage(state, colourBoard, totalTanked);
+
+    if (state.bag.size() <= 7) {
+        fillBag(state);
+    }
+    state.currentPiece = state.bag.front();
+    state.bag.pop_front();
+    state.pieceX = 3;
+    state.pieceY = 18;
+    state.rotation = 0;
+    if (is_colliding(state)) {
+        state.isGameOver = true;
+    }
+    state.lastMoveRotate = false;
+}
+
 // local constants
 constexpr float DAS = 0.11f; // in ms
 int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
@@ -76,10 +117,10 @@ int main()
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
-    uint8_t colour_board[BOARD_ROW][BOARD_COL];
+    uint8_t colourBoard[BOARD_ROW][BOARD_COL];
     for (int r = 0; r < BOARD_ROW; r++) { // init colour board
         for (int c = 0; c < BOARD_COL; c++) {
-            colour_board[r][c] = EMPTY_COLOR_ID;
+            colourBoard[r][c] = EMPTY_COLOR_ID;
         }
     }
 
@@ -94,7 +135,7 @@ int main()
             reset_state(state);
             reset_state(opponentState);
 
-            sync_color_board_from_bitboard(state.board, colour_board);
+            sync_color_board_from_bitboard(state.board, colourBoard);
         }
 
         if (!isPaused && !state.isGameOver) {
@@ -197,42 +238,9 @@ int main()
                         spin = check_allspin(state, dropY);
                     }
                 }
+                state.pieceY = dropY;
 
-                bool aboveClutchY = is_completely_above_visible(state, dropY);
-                ui_lock_piece(state, colour_board, dropY);
-                lock_piece(state);
-                
-                state.canHold = true;
-                ui_clear_lines(state, colour_board);
-                int cleared = clear_lines(state);
-                bool allclear = is_board_empty(state);
-
-                if (aboveClutchY) {
-                    if (cleared == 0) {
-                        state.isGameOver = true;
-                    } else {
-                        printf("clutch\n");
-                        // clutch alert
-                    }
-                }
-
-                int attack = calculate_attack(state, cleared, spin, allclear);
-                state.totalAttack += attack;
-                int totalTanked = resolve_garbage_and_attack(state, opponentState, cleared, attack);
-                ui_push_garbage(state, colour_board, totalTanked);
-
-                if (state.bag.size() <= 7) {
-                    fillBag(state);
-                }
-                state.currentPiece = state.bag.front();
-                state.bag.pop_front();
-                state.pieceX = 3;
-                state.pieceY = 18;
-                state.rotation = 0;
-                if (is_colliding(state)) {
-                    state.isGameOver = true;
-                }
-                state.lastMoveRotate = false;
+                commit_placement(state, opponentState, colourBoard, dropY, spin);
 
                 // std::array<uint32_t, Constants::BOARD_COL> columns = {};
                 // to_col_major(state.board.rows, columns);
@@ -240,13 +248,13 @@ int main()
                 //     printf("%b\n", columns[i]);
                 // }
                 // printf("Max length: %d\n", max_height(columns));
-                std::vector<Movement> validMoves = moveSearch(state);
+                // std::vector<Movement> validMoves = moveSearch(state);
                 
-                printf("Total moves: %ld\n", validMoves.size());
-                printf("Printing first 8 moves:\n");
-                for (int i = 0; i < 8; i++) {
-                    printf("X: %d, Y: %d, R: %d\n", validMoves[i].x, validMoves[i].y, validMoves[i].r);
-                }
+                // printf("Total moves: %ld\n", validMoves.size());
+                // printf("Printing first 8 moves:\n");
+                // for (int i = 0; i < 8; i++) {
+                //     printf("X: %d, Y: %d, R: %d\n", validMoves[i].x, validMoves[i].y, validMoves[i].r);
+                // }
             }
 
             if (IsKeyPressed(KEY_A)) {
@@ -278,6 +286,22 @@ int main()
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
 
+            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
+            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
+                std::vector<Movement> validMoves = moveSearch(state);
+
+                if (!validMoves.empty()) {
+                    Movement chosen = validMoves[rand() % validMoves.size()];
+
+                    state.pieceX = chosen.x;
+                    state.pieceY = chosen.y;
+                    state.rotation = chosen.r;
+
+                    SpinResult noSpin;
+                    commit_placement(state, opponentState, colourBoard, state.pieceY, noSpin);
+                }
+            }
+
             // if (IsKeyPressed(KEY_K)) { // clutch testing
             //     state.board.reset();
             //     // Row 19 (above ceiling): cols 0..2 and 7..9 filled, middle 3..6 open
@@ -287,8 +311,8 @@ int main()
 
             //     // Sync colourBoard to match (wipe to 7 first, then sync)
             //     for (int r = 0; r < Constants::BOARD_ROW; r++)
-            //         for (int c = 0; c < Constants::BOARD_COL; c++) colour_board[r][c] = 7;
-            //     sync_color_board_from_bitboard(state.board, colour_board);
+            //         for (int c = 0; c < Constants::BOARD_COL; c++) colourBoard[r][c] = 7;
+            //     sync_color_board_from_bitboard(state.board, colourBoard);
 
             //     // Spawn a horizontal I-piece right above the gap
             //     state.currentPiece = PIECE_I;
@@ -315,7 +339,7 @@ int main()
                 int px = col_to_px(col);
                 int py = row_to_py(row);
 
-                uint8_t color_id = colour_board[row][col];
+                uint8_t color_id = colourBoard[row][col];
 
                 if (color_id >= 0) {
                     // draw placed blocks
