@@ -233,6 +233,13 @@ int main()
                 }
                 state.lastMoveRotate = false;
 
+                // std::array<uint32_t, Constants::BOARD_COL> columns = {};
+                // to_col_major(state.board.rows, columns);
+                // for (int i = 0; i < 10; i++) {
+                //     printf("%b\n", columns[i]);
+                // }
+                // printf("Max length: %d\n", max_height(columns));
+                
             }
 
             if (IsKeyPressed(KEY_A)) {

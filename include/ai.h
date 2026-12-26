@@ -2,4 +2,12 @@
 
 #include "constants.h"
 
+struct Movement {
+    int x;
+    int y;
+    int r;
+};
+
 void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::array<uint32_t, Constants::BOARD_COL>& cols);
+
+int max_height(const std::array<uint32_t, Constants::BOARD_COL> cols);
