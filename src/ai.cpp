@@ -1,8 +1,10 @@
 
 #include "constants.h"
 #include "ai.h"
+#include "engine.h"
 
 #include <queue>
+#include <list>
 #include <iostream>
 
 void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::array<uint32_t, Constants::BOARD_COL>& cols)
@@ -43,24 +45,71 @@ int top_row(const std::array<uint16_t, Constants::BOARD_ROW>& rows)
     return (Constants::BOARD_ROW - 1); // 0 indexed
 }
 
-
-
-std::array<Movement, 300> moveSearch(const std::array<uint16_t, Constants::BOARD_ROW>& rows)
+std::array<Movement, 6> getAdjSearches(Movement curr)
 {
-    int topRow = top_row(rows);
-    Movement start = {3, topRow, 0};
+    return {{
+        {curr.x + 1, curr.y,     curr.r},
+        {curr.x - 1, curr.y,     curr.r},
+        {curr.x,     curr.y + 1, curr.r},
+        {curr.x,     curr.y,     (curr.r + 1) % 4}, // CW
+        {curr.x,     curr.y,     (curr.r + 3) % 4}, // CCW
+        {curr.x,     curr.y,     (curr.r + 2) % 4}  // 180
+    }};
+}
 
-    bool visited[40][12][4] = {0, 0, 0}; // x, y, rotation array
-    std::queue<Movement> q;
+std::vector<Movement> moveSearch(GameState& state)
+{
+    std::vector<Movement> legalMoves;
+    if (state.currentPiece == PIECE_N) return legalMoves;
 
-    q.push(start);
+    Movement start = {3, 18, 0};
+    if (is_colliding(state.board, state.currentPiece, start.r, start.x, start.y)) {
+        return legalMoves; // top out or spawn blocked
+    }
 
-    while (!q.empty()) {
-        Movement curr = q.front();
+    bool visited[12][40][4] = {false}; // x, y, rotation array
+    std::queue<Movement> toTest;
+
+    visited[start.x + 2][start.y][start.r] = true;
+    toTest.push(start);
+
+    while (!toTest.empty()) {
+        Movement curr = toTest.front();
+        toTest.pop();
 
         printf("X: %d, Y: %d, R: %d\n", curr.x, curr.y, curr.r);
 
         // add in: x + 1, x - 1, y + 1, CW, CCW, 180. 6 total new "nodes"
+        if (is_colliding(state.board, state.currentPiece, curr.r, curr.x, curr.y + 1)) {
+            legalMoves.push_back(curr);
+        }
+
+        std::array<Movement, 6> adj = getAdjSearches(curr);
+        for (int i = 0; i < 6; i++) {
+            int nx = adj[i].x;
+            int ny = adj[i].y;
+            int nr = adj[i].r;
+
+            if (i < 3) {
+                // Translation (Right, Left, Down)
+                if (nx < -2 || nx > 9 || ny < 0 || ny >= Constants::BOARD_ROW) continue;
+                if (!visited[nx + 2][ny][nr] &&
+                    !is_colliding(state.board, state.currentPiece, nr, nx, ny)) {
+                    visited[nx + 2][ny][nr] = true;
+                    toTest.push({nx, ny, nr});
+                }
+            } else {
+                // Rotation (try_rotate updates nx, ny by reference if a kick is used!)
+                if (try_rotate(state.board, state.currentPiece, curr.r, nx, ny, nr)) {
+                    if (nx >= -2 && nx <= 9 && ny >= 0 && ny < Constants::BOARD_ROW &&
+                        !visited[nx + 2][ny][nr]) {
+                        visited[nx + 2][ny][nr] = true;
+                        toTest.push({nx, ny, nr});
+                    }
+                }
+            }
+        }
     }
 
+    return legalMoves;
 }
