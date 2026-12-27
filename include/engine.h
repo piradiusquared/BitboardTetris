@@ -102,3 +102,7 @@ void reset_state(GameState& state);
 
 // overloads
 bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction);
+
+void lock_piece_overload(BitBoard& board, PieceType piece, int rot, int x, int y);
+int clear_lines_overload(BitBoard& board, int& garbageCleared);
+int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear);

@@ -186,6 +186,15 @@ int get_drop_y(const GameState& state)
     return test_y;
 }
 
+int get_drop_y(BitBoard& board, PieceType piece, int rot, int x, int y)
+{
+    int test_y = y;
+    while (!is_colliding(board, piece, rot, x, test_y + 1)) {
+        test_y++;
+    }
+    return test_y;
+}
+
 /**
  * Locks piece into bitboard
  * 
@@ -208,18 +217,29 @@ void lock_piece(GameState& state)
         uint16_t shifted = (state.pieceX >= 0) ? (row_mask << state.pieceX) : (row_mask >> (-state.pieceX));
         state.board.rows[boardY] |= shifted;
 
-        // Write to Color Grid
-        // for (int c = 0; c < 4; c++) {
-        //     if (row_mask & (1 << c)) {
-        //         int boardX = state.pieceX + c;
-        //         if (boardX >= 0 && boardX < Constants::BOARD_COL) {
-        //             color_board[boardY][boardX] = (uint8_t)(type);
-        //         }
-        //     }
-        // }
     }
     state.piecesPlaced += 1;
 }
+
+void lock_piece_overload(BitBoard& board, PieceType piece, int rot, int x, int y)
+{
+    const PieceData &data = PIECES[piece];
+
+    int test_y = get_drop_y(board, piece, rot, x, y);
+
+    for (int r = 0; r < 4; r++) {
+        uint16_t row_mask = data.shape[rot][r];
+        if (row_mask == 0) continue;
+
+        int boardY = test_y + r;
+        if (boardY < 0 || boardY >= Constants::BOARD_ROW) continue;
+
+        uint16_t shifted = (x >= 0) ? (row_mask << x) : (row_mask >> (-x));
+        board.rows[boardY] |= shifted;
+
+    }
+}
+
 
 int clear_lines(GameState& state)
 {
@@ -237,11 +257,6 @@ int clear_lines(GameState& state)
             for (int y = r; y > 0; y--) {
                 // Shift BitBoard row
                 state.board.rows[y] = state.board.rows[y - 1];
-
-                // Shift Color Grid row
-                // for (int x = 0; x < BOARD_COL; x++) {
-                //     color_board[y][x] = color_board[y - 1][x];
-                // }
             }
 
             uint64_t above = state.board.garbageRowMask & ((1ULL << r) - 1);
@@ -250,9 +265,38 @@ int clear_lines(GameState& state)
 
             // Clear top row (row 0)
             state.board.rows[0] = 0;
-            // for (int x = 0; x < Constants::BOARD_COL; x++) {
-            //     color_board[0][x] = 7; //empty colour
-            // }
+
+            // Re-check current row index (since a new row shifted down into index 'r')
+            r++; 
+        }
+    }
+    return lines_cleared;
+}
+
+int clear_lines_overload(BitBoard& board, int& garbageCleared)
+{
+    int lines_cleared = 0;
+
+    // Scan from bottom row (21) up to top row (0)
+    for (int r = Constants::BOARD_ROW - 1; r >= 0; r--) {
+        if (board.is_row_full(r)) {
+            if (board.garbageRowMask & (1ULL << r)) {
+                garbageCleared++;
+            }
+            lines_cleared++;
+
+            // Shift all rows above 'r' down by 1
+            for (int y = r; y > 0; y--) {
+                // Shift BitBoard row
+                board.rows[y] = board.rows[y - 1];
+            }
+
+            uint64_t above = board.garbageRowMask & ((1ULL << r) - 1);
+            uint64_t below = board.garbageRowMask & ~((1ULL << (r + 1)) - 1);
+            board.garbageRowMask = below | (above << 1);
+
+            // Clear top row (row 0)
+            board.rows[0] = 0;
 
             // Re-check current row index (since a new row shifted down into index 'r')
             r++; 
@@ -399,6 +443,69 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
 
     return totalAttack;    
 }
+
+int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear)
+{
+    if (linesCleared == 0) {
+        // only breaks combo
+        attackState.combo = -1;
+        return 0;
+    }
+
+    attackState.combo++;
+    bool b2bEligible = (linesCleared == 4) || spinResult.isSpin || isAllClear;
+
+    // Base Attack Table
+    int base = 0;
+    if (spinResult.isSpin) {
+        if (spinResult.isMini) {
+            base = (linesCleared == 2) ? 1 : 0; // Mini Single=0, Mini Double=1
+        } else {
+            if (linesCleared == 1) base = 2;      // TSS
+            else if (linesCleared == 2) base = 4; // TSD
+            else if (linesCleared == 3) base = 6; // TST
+        }
+    } else {
+        if (linesCleared == 1) base = 0;      // Single
+        else if (linesCleared == 2) base = 1; // Double
+        else if (linesCleared == 3) base = 2; // Triple
+        else if (linesCleared == 4) base = 4; // Quad
+    }
+
+    // Back-to-Back Bonus (+1 when chaining)
+    int surgeBonus = 0;
+    if (b2bEligible) {
+        attackState.b2bChain++;
+        if (attackState.b2bChain >= 2) {
+            base += 1; // Standard +1 B2B bonus
+        }
+    } else {
+        // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
+        if (attackState.b2bChain >= 4) {
+            surgeBonus = attackState.b2bChain;
+        }
+        attackState.b2bChain = 0;
+    }
+
+    // Combo Multiplier
+    int totalAttack = 0;
+    if (base == 0) {
+        // Singles use a gentle logarithmic scale during combos
+        totalAttack = (int)floor(log1p(1.25 * attackState.combo));
+    } else {
+        float multiplier = 1.0f + (0.25f * attackState.combo);
+        totalAttack = (int)floor(base * multiplier);
+    }
+
+    // Add Surge & Perfect Clear Bonus
+    totalAttack += surgeBonus;
+    if (isAllClear) {
+        totalAttack += 5; // S2 all clear
+    }
+
+    return totalAttack;    
+}
+
 
 /**
  * Must sync colour board after use
