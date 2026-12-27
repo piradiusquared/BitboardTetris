@@ -281,8 +281,7 @@ float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxH
 }
 
 BotDecision beamSearch(const GameState& state, int beamWidth = 25, int depth = 2) {
-    // Copy upcoming pieces into a tiny stack array (avoids copying std::deque!)
-    PieceType queue[8];
+    PieceType queue[8]; // copy next queue
     int queueLen = std::min<int>(8, (int)state.bag.size());
     for (int i = 0; i < queueLen; i++) {
         queue[i] = state.bag[i];

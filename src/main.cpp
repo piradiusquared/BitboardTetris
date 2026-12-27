@@ -288,67 +288,9 @@ int main()
 
             // if (IsKeyPressed(KEY_B)) { // movegen testing (single)
             if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
-                std::vector<Movement> validMoves = moveSearch(state);
-                GameState holdSim = state;
-                std::vector<Movement> holdMoves;
-                if (state.canHold) {
-
-                    if (holdSim.holdPiece == PIECE_N) {
-                        holdSim.holdPiece = holdSim.currentPiece;
-                        holdSim.currentPiece = holdSim.bag.front();
-                        holdSim.bag.pop_front();
-                    } else {
-                        PieceType temp = holdSim.currentPiece;
-                        holdSim.currentPiece = holdSim.holdPiece;
-                        holdSim.holdPiece = temp;
-                    }
-                    holdMoves = moveSearch(holdSim);
-                }
-
-                if (!validMoves.empty() || !holdMoves.empty()) {
-                    SpinResult noSpin;
-                    Movement chosen{};
-                    bool useHold = false;
-                    float topScore = -1e9f;
-
-                    for (const Movement& m : validMoves) {
-                        GameState sim = state;
-                        sim.pieceX = m.x;
-                        sim.pieceY = m.y;
-                        sim.rotation = m.r;
-
-                        int prevGarbage = sim.garbageCleared;
-                        lock_piece(sim);
-                        int cleared = clear_lines(sim);
-
-                        float score = evaluate_move(sim, cleared, sim.garbageCleared - prevGarbage);
-                        if (score > topScore) {
-                            topScore = score;
-                            chosen = m;
-                            useHold = false;
-                        }
-                    }
-
-                    for (const Movement& h : holdMoves) {
-                        GameState sim = holdSim; // <-- Copy holdSim, NOT state!
-                        sim.pieceX = h.x;
-                        sim.pieceY = h.y;
-                        sim.rotation = h.r;
-
-                        int prevGarbage = sim.garbageCleared;
-                        lock_piece(sim);
-                        int cleared = clear_lines(sim);
-
-                        float score = evaluate_move(sim, cleared, sim.garbageCleared - prevGarbage);
-                        if (score > topScore) {
-                            topScore = score;
-                            chosen = h;
-                            useHold = true;
-                        }
-                    }
-
-                    // Apply Hold first if chosen, then snap and commit...
-                    if (useHold) {
+                BotDecision dec = beamSearch(state, 25, 2);
+                if (dec.found) {
+                    if (dec.useHold) {
                         if (state.holdPiece == PieceType::PIECE_N) {
                             state.holdPiece = state.currentPiece;
                             state.currentPiece = state.bag.front();
@@ -359,9 +301,11 @@ int main()
                         state.canHold = false;
                     }
 
-                    state.pieceX = chosen.x;
-                    state.pieceY = chosen.y;
-                    state.rotation = chosen.r;
+                    state.pieceX = dec.move.x;
+                    state.pieceY = dec.move.y;
+                    state.rotation = dec.move.r;
+
+                    SpinResult noSpin;
                     commit_placement(state, opponentState, colourBoard, state.pieceY, noSpin);
                 }
             }
