@@ -115,7 +115,7 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
                 else if (cr == 3) { cx -= 1; cr = 1; }
             }
             if (!visitedFinal[cx + 2][cy][cr]) {
-                visited[cx + 2][cy][cr] = true;
+                visitedFinal[cx + 2][cy][cr] = true;
                 legalMoves.push_back(curr); // keep original movement
             }
         }
@@ -183,7 +183,7 @@ float evaluate_move(const GameState& afterLock, int linesCleared, int garbageCle
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
-        if (c < Constants::BOARD_COL - 2) { // Columns 0..8 only
+        if (c < Constants::BOARD_COL - 1) { // Columns 0..8 only
             bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
         }
     }
