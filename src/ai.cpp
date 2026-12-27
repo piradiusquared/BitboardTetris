@@ -245,14 +245,14 @@ float evaluate_board(const SearchState& s, int& outMaxHeight) {
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
-        if (c < Constants::BOARD_COL - 2) { // Columns 0..8
+        if (c < Constants::BOARD_COL - 1) { // Columns 0..8
             bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
         }
     }
     outMaxHeight = maxHeight;
 
     float score = 0.0f;
-    score -= 0.51f * aggHeight;
+    score -= 0.15f * aggHeight;
     score -= 0.18f * bumpiness;
     score -= 7.50f * holes;
 
@@ -272,7 +272,7 @@ float evaluate_board(const SearchState& s, int& outMaxHeight) {
 float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxHeight) {
     float reward = 0.0f;
     if (linesCleared == 4) {
-        reward += 8.0f;
+        reward += 12.0f;
         if (prevB2B >= 1) reward += 4.0f;
     } else if (linesCleared > 0 && garbageClearedNow == 0 && maxHeight <= 12) {
         reward -= 4.0f;

@@ -286,9 +286,9 @@ int main()
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
 
-            // if (IsKeyPressed(KEY_B)) { // movegen testing (single)
-            if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
-                BotDecision dec = beamSearch(state, 25, 2);
+            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
+            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
+                BotDecision dec = beamSearch(state, 30, 5);
                 if (dec.found) {
                     if (dec.useHold) {
                         if (state.holdPiece == PieceType::PIECE_N) {
