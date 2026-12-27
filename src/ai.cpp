@@ -116,17 +116,15 @@ std::vector<Movement> moveSearch(GameState& state)
     return legalMoves;
 }
 
-float evaluate_move(const GameState& afterLock, int linesCleared) {
+float evaluate_move(const GameState& afterLock, int linesCleared, int garbageClearedNow) {
     int colHeights[Constants::BOARD_COL] = {0};
     uint16_t covered = 0;
     int holes = 0;
 
-    // extract column heights & count all holes
     for (int r = 0; r < Constants::BOARD_ROW; r++) {
         uint16_t row = afterLock.board.rows[r] & Constants::ROW_MASK;
-        if (row == 0 && covered == 0) continue; // Skip empty sky
+        if (row == 0 && covered == 0) continue;
 
-        // newly hit column has its top block at row 'r' -> height = 40 - r
         uint16_t newTops = row & ~covered;
         if (newTops) {
             for (int c = 0; c < Constants::BOARD_COL; c++) {
@@ -136,47 +134,46 @@ float evaluate_move(const GameState& afterLock, int linesCleared) {
             }
         }
 
-        // empty cells under seen blocks are holes
-        holes += std::__popcount<uint16_t>(covered & ~row);
+        holes += std::popcount<uint16_t>(covered & ~row);
         covered |= row;
     }
 
-    // get height, max height, and bumpiness
     int aggHeight = 0;
     int maxHeight = 0;
     int bumpiness = 0;
 
-    float score = 0.0f;
-
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
-        int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
-        score += 1.5f * std::min(wellDepth, 4);
-        if (c < Constants::BOARD_COL - 2) {
+        if (c < Constants::BOARD_COL - 2) { // Columns 0..8 only
             bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
         }
     }
 
-    // initial weighted sum (basic weights)
+    float score = 0.0f;
     score -= 0.51f * aggHeight;
     score -= 0.18f * bumpiness;
     score -= 7.50f * holes;
 
+    // Well bonus OUTSIDE the loop!
+    int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
+    score += 1.5f * std::min(wellDepth, 4);
+
+    // Optional: Small bonus for saving an I-piece in Hold
+    if (afterLock.holdPiece == PIECE_I) {
+        score += 1.5f;
+    }
 
     if (linesCleared == 4) {
         score += 8.00f;
-        if (afterLock.attackState.b2bChain > 1) {
+        if (afterLock.attackState.b2bChain >= 1) { // Extends active B2B chain
             score += 4.00f;
         }
-    } else {
-        if (afterLock.garbageCleared < 0 && maxHeight <= 12) {
-            score -= 4.0f;
-        }
+    } else if (linesCleared > 0 && garbageClearedNow == 0 && maxHeight <= 12) {
+        // Penalize wasting Singles/Doubles/Triples when safe and not clearing garbage
+        score -= 4.0f;
     }
-    // score += 0.76f * (linesCleared * linesCleared); // reward quads more than singles for now
 
-    // penalty to hopefully avoid topout
     if (maxHeight > 16) {
         score -= 2.0f * (maxHeight - 16) * (maxHeight - 16);
     }

@@ -17,4 +17,4 @@ int max_height(const std::array<uint32_t, Constants::BOARD_COL> cols);
 
 std::vector<Movement> moveSearch(GameState& state);
 
-float evaluate_move(const GameState& afterLock, int linesCleared);
+float evaluate_move(const GameState& afterLock, int linesCleared, int garbageClearedNow);

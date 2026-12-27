@@ -286,37 +286,82 @@ int main()
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
 
-            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
-            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
+            // if (IsKeyPressed(KEY_B)) { // movegen testing (single)
+            if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
                 std::vector<Movement> validMoves = moveSearch(state);
+                GameState holdSim = state;
+                std::vector<Movement> holdMoves;
+                if (state.canHold) {
 
-                if (!validMoves.empty()) {
-                    Movement chosen = validMoves[0];
+                    if (holdSim.holdPiece == PIECE_N) {
+                        holdSim.holdPiece = holdSim.currentPiece;
+                        holdSim.currentPiece = holdSim.bag.front();
+                        holdSim.bag.pop_front();
+                    } else {
+                        PieceType temp = holdSim.currentPiece;
+                        holdSim.currentPiece = holdSim.holdPiece;
+                        holdSim.holdPiece = temp;
+                    }
+                    holdMoves = moveSearch(holdSim);
+                }
+
+                if (!validMoves.empty() || !holdMoves.empty()) {
+                    SpinResult noSpin;
+                    Movement chosen{};
+                    bool useHold = false;
                     float topScore = -1e9f;
 
                     for (const Movement& m : validMoves) {
-                        GameState sim = state; // copy of current state
+                        GameState sim = state;
                         sim.pieceX = m.x;
                         sim.pieceY = m.y;
                         sim.rotation = m.r;
 
+                        int prevGarbage = sim.garbageCleared;
                         lock_piece(sim);
                         int cleared = clear_lines(sim);
 
-                        float score = evaluate_move(sim, cleared);
+                        float score = evaluate_move(sim, cleared, sim.garbageCleared - prevGarbage);
                         if (score > topScore) {
                             topScore = score;
                             chosen = m;
+                            useHold = false;
                         }
                     }
 
-                    // Movement chosen = validMoves[rand() % validMoves.size()];
+                    for (const Movement& h : holdMoves) {
+                        GameState sim = holdSim; // <-- Copy holdSim, NOT state!
+                        sim.pieceX = h.x;
+                        sim.pieceY = h.y;
+                        sim.rotation = h.r;
+
+                        int prevGarbage = sim.garbageCleared;
+                        lock_piece(sim);
+                        int cleared = clear_lines(sim);
+
+                        float score = evaluate_move(sim, cleared, sim.garbageCleared - prevGarbage);
+                        if (score > topScore) {
+                            topScore = score;
+                            chosen = h;
+                            useHold = true;
+                        }
+                    }
+
+                    // Apply Hold first if chosen, then snap and commit...
+                    if (useHold) {
+                        if (state.holdPiece == PieceType::PIECE_N) {
+                            state.holdPiece = state.currentPiece;
+                            state.currentPiece = state.bag.front();
+                            state.bag.pop_front();
+                        } else {
+                            std::swap(state.currentPiece, state.holdPiece);
+                        }
+                        state.canHold = false;
+                    }
 
                     state.pieceX = chosen.x;
                     state.pieceY = chosen.y;
                     state.rotation = chosen.r;
-
-                    SpinResult noSpin;
                     commit_placement(state, opponentState, colourBoard, state.pieceY, noSpin);
                 }
             }
