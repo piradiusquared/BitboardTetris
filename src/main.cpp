@@ -286,12 +286,31 @@ int main()
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
 
-            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
-            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
+            // if (IsKeyPressed(KEY_B)) { // movegen testing (single)
+            if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
                 std::vector<Movement> validMoves = moveSearch(state);
 
                 if (!validMoves.empty()) {
-                    Movement chosen = validMoves[rand() % validMoves.size()];
+                    Movement chosen = validMoves[0];
+                    float topScore = -1e9f;
+
+                    for (const Movement& m : validMoves) {
+                        GameState sim = state; // copy of current state
+                        sim.pieceX = m.x;
+                        sim.pieceY = m.y;
+                        sim.rotation = m.r;
+
+                        lock_piece(sim);
+                        int cleared = clear_lines(sim);
+
+                        float score = evaluate_move(sim, cleared);
+                        if (score > topScore) {
+                            topScore = score;
+                            chosen = m;
+                        }
+                    }
+
+                    // Movement chosen = validMoves[rand() % validMoves.size()];
 
                     state.pieceX = chosen.x;
                     state.pieceY = chosen.y;

@@ -6,6 +6,9 @@
 #include <queue>
 #include <list>
 #include <iostream>
+#include <bit>
+#include <cmath>
+#include <algorithm>
 
 void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::array<uint32_t, Constants::BOARD_COL>& cols)
 {
@@ -79,7 +82,6 @@ std::vector<Movement> moveSearch(GameState& state)
 
         // printf("X: %d, Y: %d, R: %d\n", curr.x, curr.y, curr.r);
 
-        // add in: x + 1, x - 1, y + 1, CW, CCW, 180. 6 total new "nodes"
         if (is_colliding(state.board, state.currentPiece, curr.r, curr.x, curr.y + 1)) {
             legalMoves.push_back(curr);
         }
@@ -112,4 +114,57 @@ std::vector<Movement> moveSearch(GameState& state)
     }
 
     return legalMoves;
+}
+
+float evaluate_move(const GameState& afterLock, int linesCleared) {
+    int colHeights[Constants::BOARD_COL] = {0};
+    uint16_t covered = 0;
+    int holes = 0;
+
+    // extract column heights & count all holes
+    for (int r = 0; r < Constants::BOARD_ROW; r++) {
+        uint16_t row = afterLock.board.rows[r] & Constants::ROW_MASK;
+        if (row == 0 && covered == 0) continue; // Skip empty sky
+
+        // newly hit column has its top block at row 'r' -> height = 40 - r
+        uint16_t newTops = row & ~covered;
+        if (newTops) {
+            for (int c = 0; c < Constants::BOARD_COL; c++) {
+                if (newTops & (1 << c)) {
+                    colHeights[c] = Constants::BOARD_ROW - r;
+                }
+            }
+        }
+
+        // empty cells under seen blocks are holes
+        holes += std::__popcount<uint16_t>(covered & ~row);
+        covered |= row;
+    }
+
+    // get height, max height, and bumpiness
+    int aggHeight = 0;
+    int maxHeight = 0;
+    int bumpiness = 0;
+
+    for (int c = 0; c < Constants::BOARD_COL; c++) {
+        aggHeight += colHeights[c];
+        maxHeight = std::max(maxHeight, colHeights[c]);
+        if (c < Constants::BOARD_COL - 1) {
+            bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
+        }
+    }
+
+    // initial weighted sum (basic weights)
+    float score = 0.0f;
+    score -= 0.51f * aggHeight;
+    score -= 0.18f * bumpiness;
+    score -= 7.50f * holes;
+    score += 0.76f * (linesCleared * linesCleared); // reward quads more than singles for now
+
+    // penalty to hopefully avoid topout
+    if (maxHeight > 16) {
+        score -= 2.0f * (maxHeight - 16) * (maxHeight - 16);
+    }
+
+    return score;
 }
