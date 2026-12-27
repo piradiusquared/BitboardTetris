@@ -146,20 +146,35 @@ float evaluate_move(const GameState& afterLock, int linesCleared) {
     int maxHeight = 0;
     int bumpiness = 0;
 
+    float score = 0.0f;
+
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
-        if (c < Constants::BOARD_COL - 1) {
+        int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
+        score += 1.5f * std::min(wellDepth, 4);
+        if (c < Constants::BOARD_COL - 2) {
             bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
         }
     }
 
     // initial weighted sum (basic weights)
-    float score = 0.0f;
     score -= 0.51f * aggHeight;
     score -= 0.18f * bumpiness;
     score -= 7.50f * holes;
-    score += 0.76f * (linesCleared * linesCleared); // reward quads more than singles for now
+
+
+    if (linesCleared == 4) {
+        score += 8.00f;
+        if (afterLock.attackState.b2bChain > 1) {
+            score += 4.00f;
+        }
+    } else {
+        if (afterLock.garbageCleared < 0 && maxHeight <= 12) {
+            score -= 4.0f;
+        }
+    }
+    // score += 0.76f * (linesCleared * linesCleared); // reward quads more than singles for now
 
     // penalty to hopefully avoid topout
     if (maxHeight > 16) {

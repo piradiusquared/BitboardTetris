@@ -156,7 +156,7 @@ void display_stats(GameState state, GameState opponentState)
     DrawText(TextFormat("%d, %.1f/S", state.piecesPlaced, pps), statX, statY + 75, 16, WHITE);
     DrawText(TextFormat("%d, %.1f/M", state.totalAttack, apm), statX, statY + 95, 16, WHITE);
     DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
-    DrawText(TextFormat("%.1f APP", app), statX, statY + 135, 16, WHITE);
+    DrawText(TextFormat("%.3f APP", app), statX, statY + 135, 16, WHITE);
     DrawText(TextFormat("%d lastmoverotate", state.lastMoveRotate), statX, statY + 150, 16, WHITE);
     
 }

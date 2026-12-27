@@ -286,8 +286,8 @@ int main()
                 state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
             }
 
-            // if (IsKeyPressed(KEY_B)) { // movegen testing (single)
-            if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
+            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
+            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
                 std::vector<Movement> validMoves = moveSearch(state);
 
                 if (!validMoves.empty()) {
