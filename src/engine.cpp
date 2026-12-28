@@ -723,3 +723,135 @@ void reset_state(GameState& state)
     state.isGameOver = false;
     state.matchTime = 0.0f;
 }
+
+
+
+
+// --- Overload functions ---
+
+bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction, int& outKickIdx)
+{
+    if (currentPiece == PIECE_O) { // o cannot rotate
+        return false;
+    }
+
+    int rotateIdx = get_rotate_idx(rotation, direction);
+    if (rotateIdx < 8) {
+        for (int i = 0; i < 5; i++) {
+            RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
+
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
+
+            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = direction;
+                return true;
+                outKickIdx = i;
+            }
+        }
+    } else {
+        rotateIdx -= 8;
+        outKickIdx = 0;
+        int testLimit = 2; // for S, Z, I
+        if (currentPiece == PIECE_L || currentPiece == PIECE_J || currentPiece == PIECE_T) {
+            testLimit = 6;
+        }
+
+        for (int i = 0; i < testLimit; i++) {
+            RotationVec kick = KICKS_OE[rotateIdx][i];
+
+            int testX = pieceX + kick.x;
+            int testY = pieceY + kick.y;
+            if (currentPiece == PIECE_I && i == 1) {
+                testX = pieceX + 1; // minor detail in 180 kick table for I piece
+            }
+
+            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
+                pieceX = testX;
+                pieceY = testY;
+                rotation = direction;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+SpinResult check_tspin_overload(const BitBoard& board, int rotation, int pieceX, int dropY, int lastKickIdx)
+{
+    SpinResult res;
+
+    // T-piece center in our 4x4 grid is always (+1, +1)
+    int cx = pieceX + 1;
+    int cy = dropY + 1;
+
+    // 4 diagonal corners ordered clockwise:
+    // 0: Top-Left, 1: Top-Right, 2: Bottom-Right, 3: Bottom-Left
+    const int dx[4] = { -1,  1,  1, -1 };
+    const int dy[4] = { -1, -1,  1,  1 };
+
+    bool cornerOccupied[4] = { false, false, false, false };
+    int occupiedCount = 0;
+
+    for (int i = 0; i < 4; i++) {
+        int x = cx + dx[i];
+        int y = cy + dy[i];
+
+        // Left/Right walls and Floor count as occupied! (Open air above row 0 does not)
+        bool outOfBounds = (x < 0 || x >= Constants::BOARD_COL || y >= Constants::BOARD_ROW);
+        bool filled      = (y >= 0) && board.is_filled(x, y);
+
+        if (outOfBounds || filled) {
+            cornerOccupied[i] = true;
+            occupiedCount++;
+        }
+    }
+
+    if (occupiedCount >= 3) {
+        res.isSpin = true;
+
+        // Front corners (the 2 corners on the side the T-stem points toward)
+        bool front1 = cornerOccupied[rotation];
+        bool front2 = cornerOccupied[(rotation + 1) % 4];
+
+        // Full T-Spin if BOTH front corners are filled, OR if SRS Kick Test #5 (index 4) was used!
+        if ((front1 && front2) || lastKickIdx == 4) {
+            res.isMini = false; // Full T-Spin (TSS / TSD / TST)
+        } else {
+            res.isMini = true;  // T-Spin Mini
+        }
+    } else {
+        // All-Mini+ / T-Spins+ edge case:
+        // If a T-piece has < 3 corners filled but is completely immobile, it counts as a Mini!
+        bool immobile =
+            is_colliding(board, PIECE_T, rotation, pieceX - 1, dropY) &&
+            is_colliding(board, PIECE_T, rotation, pieceX + 1, dropY) &&
+            is_colliding(board, PIECE_T, rotation, pieceX, dropY - 1) &&
+            is_colliding(board, PIECE_T, rotation, pieceX, dropY + 1);
+
+        if (immobile) {
+            res.isSpin = true;
+            res.isMini = true;
+        }
+    }
+
+    return res;
+}
+
+SpinResult check_allspin_overload(const BitBoard& board, PieceType currentPiece, int rotation, int pieceX, int dropY)
+{
+    SpinResult res;
+     bool immobile = // can make this modular
+        is_colliding(board, currentPiece, rotation, pieceX - 1, dropY) &&
+        is_colliding(board, currentPiece, rotation, pieceX + 1, dropY) &&
+        is_colliding(board, currentPiece, rotation, pieceX, dropY - 1) &&
+        is_colliding(board, currentPiece, rotation, pieceX, dropY + 1);
+
+    if (immobile) {
+        res.isSpin = true;
+        res.isMini = true;
+    }
+    return res;
+}
