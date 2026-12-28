@@ -1,4 +1,3 @@
-
 #include "constants.h"
 #include "ai.h"
 #include "engine.h"
@@ -7,36 +6,8 @@
 #include <cmath>
 #include <algorithm>
 
-void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::array<uint32_t, Constants::BOARD_COL>& cols)
-{
-    cols.fill(0);
-    for (int r = 0; r < 40; r++) {
-        uint16_t row = rows[r];
-        if (row == 0) continue; // skip emtpy rows
-
-        int bitPos = 39 - r;    // row 39 to 0
-
-        // bit shifts
-        for (int c = 0; c < 10; c++) {
-            cols[c] |= static_cast<uint64_t>((row >> c) & 1) << bitPos;
-        }
-    }
-}
-
-int max_height(const std::array<uint32_t, Constants::BOARD_COL> cols)
-{
-    int height = -1;
-    for (int c = 0; c < Constants::BOARD_COL; c++) {
-        if (std::__bit_width(cols[c]) > height) {
-            height = std::__bit_width(cols[c]);
-        }
-    }
-    return height;
-}
-
 int top_row(const std::array<uint16_t, Constants::BOARD_ROW>& rows)
 {
-    // start at 0 (hidden row) for now
     for (int r = 0; r < Constants::BOARD_ROW; r++) {
         if (rows[r] != 0) {
             return r;
@@ -57,9 +28,33 @@ std::array<Movement, 6> getAdjSearches(Movement curr)
     }};
 }
 
-std::vector<Movement> moveSearch(GameState& state)
-{
-    return moveSearch(state.board, state.currentPiece);
+static void canonical_pos(PieceType piece, int x, int y, int r, int& cx, int& cy, int& cr) {
+    cx = x; cy = y; cr = r;
+    if (piece == PIECE_I || piece == PIECE_S || piece == PIECE_Z) {
+        if (cr == 2) { cy += 1; cr = 0; }
+        else if (cr == 3) { cx -= 1; cr = 1; }
+    }
+}
+
+static void record_or_upgrade_move(
+    std::vector<Movement>& legalMoves,
+    int finalIdx[12][40][4],
+    PieceType piece,
+    const Movement& m
+) {
+    int cx, cy, cr;
+    canonical_pos(piece, m.x, m.y, m.r, cx, cy, cr);
+
+    int& idx = finalIdx[cx + 2][cy][cr];
+    if (idx == -1) {
+        idx = (int)legalMoves.size();
+        legalMoves.push_back(m);
+    } else if (m.spin.isSpin) {
+        SpinResult& existing = legalMoves[idx].spin;
+        if (!existing.isSpin || (existing.isMini && !m.spin.isMini)) {
+            legalMoves[idx] = m;
+        }
+    }
 }
 
 std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
@@ -67,12 +62,12 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
     std::vector<Movement> legalMoves;
     if (currentPiece == PIECE_N) return legalMoves;
 
-    bool visited[12][40][4] = {false}; // x, y, rotation array
-    bool visitedFinal[12][40][4] = {false}; // for I, S, Z duplicates
-    // std::queue<Movement> toTest;
+    bool visited[12][40][4] = {false};
+    int finalIdx[12][40][4];
+    std::fill_n(&finalIdx[0][0][0], 12 * 40 * 4, -1);
+
     Movement toTest[1920];
     int head = 0, tail = 0;
-
 
     int safeY = top_row(board.rows) - 4;
     if (safeY > 18) {
@@ -81,7 +76,6 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
             for (int x = -2; x <= 9; x++) {
                 if (!is_colliding(board, currentPiece, r, x, safeY)) {
                     visited[x + 2][safeY][r] = true;
-                    // toTest.push({x, safeY, r});
                     toTest[tail++] = {x, safeY, r};
                 }
             }
@@ -89,32 +83,17 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
     } else {
         if (!is_colliding(board, currentPiece, 0, 3, 18)) {
             visited[3 + 2][18][0] = true;
-            // toTest.push({3, 18, 0});
             toTest[tail++] = {3, 18, 0};
         } else {
-            return legalMoves; // top out or spawn blocked
+            return legalMoves;
         }
     }
 
-    // while (!toTest.empty()) {
     while (head < tail) {
-        // Movement curr = toTest.front();
-        // toTest.pop();
-
         Movement curr = toTest[head++];
 
-        // printf("X: %d, Y: %d, R: %d\n", curr.x, curr.y, curr.r);
-
         if (is_colliding(board, currentPiece, curr.r, curr.x, curr.y + 1)) {
-            int cx = curr.x, cy = curr.y, cr = curr.r;
-            if (currentPiece == PIECE_I || currentPiece == PIECE_S || currentPiece == PIECE_Z) {
-                if (cr == 2) { cy += 1; cr = 0; }
-                else if (cr == 3) { cx -= 1; cr = 1; }
-            }
-            if (!visitedFinal[cx + 2][cy][cr]) {
-                visitedFinal[cx + 2][cy][cr] = true;
-                legalMoves.push_back(curr); // keep original movement
-            }
+            record_or_upgrade_move(legalMoves, finalIdx, currentPiece, curr);
         }
 
         int maxSearches = (currentPiece == PIECE_O) ? 3 : 6;
@@ -125,23 +104,32 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
             int nr = adj[i].r;
 
             if (i < 3) {
-                // Translation (Right, Left, Down)
                 if (nx < -2 || nx > 9 || ny < 0 || ny >= Constants::BOARD_ROW) continue;
                 if (!visited[nx + 2][ny][nr] &&
                     !is_colliding(board, currentPiece, nr, nx, ny)) {
                     visited[nx + 2][ny][nr] = true;
-                    // toTest.push({nx, ny, nr});
                     toTest[tail++] = {nx, ny, nr};
                 }
             } else {
-                // Rotation (try_rotate updates nx, ny by reference if a kick is used!)
-                if (try_rotate(board, currentPiece, curr.r, nx, ny, nr)) {
-                    if (nx >= -2 && nx <= 9 && ny >= 0 && ny < Constants::BOARD_ROW &&
-                        !visited[nx + 2][ny][nr]) {
-                        visited[nx + 2][ny][nr] = true;
-                        // toTest.push({nx, ny, nr});
-                        toTest[tail++] = {nx, ny, nr};
+                int kickIdx = 0;
+                if (try_rotate(board, currentPiece, curr.r, nx, ny, nr, kickIdx)) {
+                    if (nx >= -2 && nx <= 9 && ny >= 0 && ny < Constants::BOARD_ROW) {
+                        if (!visited[nx + 2][ny][nr]) {
+                            visited[nx + 2][ny][nr] = true;
+                            toTest[tail++] = {nx, ny, nr};
+                        }
 
+                        if (is_colliding(board, currentPiece, nr, nx, ny + 1)) {
+                            SpinResult spin{};
+                            if (currentPiece == PIECE_T) {
+                                spin = check_tspin_overload(board, nr, nx, ny, kickIdx);
+                            } else {
+                                spin = check_allspin_overload(board, currentPiece, nr, nx, ny);
+                            }
+                            if (spin.isSpin) {
+                                record_or_upgrade_move(legalMoves, finalIdx, currentPiece, {nx, ny, nr, spin});
+                            }
+                        }
                     }
                 }
             }
@@ -154,7 +142,7 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
 float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int extraRows = 0) {
     int colHeights[Constants::BOARD_COL] = {0};
     int blocksInCol[Constants::BOARD_COL] = {0};
-    int blocksAboveHole[Constants::BOARD_COL] = {0}; 
+    int blocksAboveHole[Constants::BOARD_COL] = {0};
     uint16_t covered = 0;
     int holes = 0;
 
@@ -182,7 +170,7 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
             }
         }
 
-        if (row) { // <-- NEW: count every block as we scan downward
+        if (row) {
             for (int c = 0; c < Constants::BOARD_COL; c++) {
                 if (row & (1 << c)) {
                     blocksInCol[c]++;
@@ -193,12 +181,37 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         covered |= row;
     }
 
-    int aggHeight = 0, maxHeight = 0, bumpiness = 0, holeDepth = 0;
+    // Check TSD slots BEFORE bumpLimit/well checks so clean T-slots don't count as messy holes
+    int tSlots = 0;
+    for (int c = 0; c <= Constants::BOARD_COL - 3; c++) {
+        int hMid  = colHeights[c + 1];
+        int rStem = Constants::BOARD_ROW - 1 - hMid;
+        int rMid  = rStem - 1;
+        int rTop  = rStem - 2;
 
-    // Include col 8 vs col 9 whenever holes exist (or col 9 is taller than col 8)
-    int bumpLimit = (holes == 0 && colHeights[9] <= colHeights[8])
+        if (rTop < 20 || rStem >= Constants::BOARD_ROW) continue;
+
+        bool leftTSD = (colHeights[c + 2] == hMid + 1) &&
+                       s.board.is_filled(c, rStem) &&
+                       !s.board.is_filled(c, rMid) &&
+                       s.board.is_filled(c, rTop);
+
+        bool rightTSD = (colHeights[c] == hMid + 1) &&
+                        s.board.is_filled(c + 2, rStem) &&
+                        !s.board.is_filled(c + 2, rMid) &&
+                        s.board.is_filled(c + 2, rTop);
+
+        if (leftTSD || rightTSD) {
+            tSlots++;
+        }
+    }
+
+    int messyHoles = std::max(0, holes - tSlots);
+
+    int aggHeight = 0, maxHeight = 0, bumpiness = 0, holeDepth = 0;
+    int bumpLimit = (messyHoles == 0 && colHeights[9] <= colHeights[8])
         ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
-        : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging!)
+        : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging)
 
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
@@ -206,11 +219,12 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         holeDepth += blocksAboveHole[c];
         if (c < bumpLimit) {
             int diff = std::abs(colHeights[c] - colHeights[c + 1]);
-            bumpiness += diff * diff; // <-- Quadratic: 1-row step = 1, 10-row cliff = 100!
+            bumpiness += diff * diff;
         }
     }
+
     outMaxHeight = maxHeight;
-    outHoles = holes;
+    outHoles = messyHoles;
 
     float score = 0.0f;
     score -= 0.17f * aggHeight;
@@ -218,13 +232,23 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
     score -= 7.50f * holes;
     score -= 0.65f * holeDepth;
 
-    if (holes == 0) {
+    if (messyHoles == 0) {
         int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
-        score += 1.5f * std::min(wellDepth, 4);
+        score += 0.7f * std::min(wellDepth, 4); // Softened so T-Spins compete cleanly
+    }
+
+    if (tSlots > 0) {
+        float slotVal = (s.holdPiece == PIECE_T) ? 12.0f : 10.0f;
+        score += slotVal * std::min(tSlots, 2);
     }
 
     if (s.holdPiece == PIECE_I) score += 1.5f;
-    if (s.attackState.b2bChain >= 1) score += 3.0f; // Keep B2B alive
+    if (s.holdPiece == PIECE_T) score += 2.0f;
+
+    // Strongly value keeping an active B2B chain alive
+    if (s.attackState.b2bChain >= 1) {
+        score += 5.0f + 0.5f * std::min(s.attackState.b2bChain, 8);
+    }
 
     int effMaxH = maxHeight + extraRows;
     if (effMaxH > 11) {
@@ -234,20 +258,34 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
     return score;
 }
 
-float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxHeight, int holes, int incomingLines) {
-    float reward = 0.0f;
+float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, bool isMini,
+                  int garbageClearedNow, int maxHeight, int messyHoles, int incomingLines, int extraRows) {
+    float reward = 2.0f * searchAttack;
 
-    bool underPressure = (holes > 0) || (maxHeight > 12) || (incomingLines >= 4);
+    bool emergency = (maxHeight + extraRows >= 15) || (messyHoles >= 4) || (incomingLines >= 8 && maxHeight >= 11);
+    bool b2bKeeper = (linesCleared == 4) || isSpin;
 
-    if (linesCleared == 4) {
-        reward += 8.0f;
-        if (prevB2B >= 1) reward += 4.0f;
-    } else if (linesCleared > 0) {
-        if (underPressure) {
-            reward += 2.0f * linesCleared; // downstack if garbage
-        } else if (garbageClearedNow == 0) {
-            reward -= 6.0f * linesCleared; // Safe 9-0 stack: don't skim!
-            if (prevB2B >= 1) reward -= 5.0f;
+    if (linesCleared > 0) {
+        if (b2bKeeper) {
+            if (prevB2B >= 1) reward += 4.0f;
+            if (isSpin) {
+                reward += (!isMini) ? 4.0f : 2.5f;
+            }
+        } else {
+            // Non-B2B clear (Single / Double / Triple)
+            if (emergency) {
+                reward += 2.0f * linesCleared; // True emergency: break B2B to survive
+            } else if (prevB2B >= 1) {
+                // Fiercely protect active B2B until impossible
+                reward -= 5.0f * linesCleared;
+                reward -= 12.0f;
+            } else if (messyHoles == 0 && garbageClearedNow == 0 && maxHeight <= 12) {
+                // Clean board with no B2B yet: avoid wasteful skims
+                reward -= 6.0f * linesCleared;
+            } else if (messyHoles > 0 || incomingLines >= 4) {
+                // No B2B to lose and messy/pressured: clean up cheese
+                reward += 1.5f * linesCleared;
+            }
         }
     }
 
@@ -256,7 +294,9 @@ float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxH
 
 static SearchContext build_search_context(const GameState& state) {
     SearchContext ctx;
-    ctx.queueLen = std::min<int>(5, (int)state.bag.size());
+    // Allow 6 so Turn-1 empty-Hold branches don't run dry at depth=5
+    // (For strict 5-preview play, keep 5 here and pass depth = 4!)
+    ctx.queueLen = std::min<int>(6, (int)state.bag.size());
     for (int i = 0; i < ctx.queueLen; i++) {
         ctx.queue[i] = state.bag[i];
     }
@@ -318,17 +358,22 @@ static void expand_branch(
         lock_piece_overload(child.sim.board, branchBase.currentPiece, m.r, m.x, m.y);
         int cleared = clear_lines_overload(child.sim.board, child.sim.garbageCleared);
 
-        SpinResult noSpin;
-        calculate_attack_overload(child.sim.attackState, cleared, noSpin, is_board_empty(child.sim.board));
+        int attack = calculate_attack_overload(child.sim.attackState, cleared, m.spin, is_board_empty(child.sim.board));
+
+        // Strip Surge payout so the bot never intentionally breaks B2B to cash out Surge
+        bool b2bKeeper = (cleared == 4) || m.spin.isSpin;
+        int surgePaid = (!b2bKeeper && cleared > 0 && prevB2B >= 3) ? prevB2B : 0;
+        int searchAttack = std::max(0, attack - surgePaid);
 
         child.sim.currentPiece = (child.sim.bagIdx < ctx.queueLen) ? ctx.queue[child.sim.bagIdx++] : PIECE_N;
 
-        int maxH = 0, holes = 0;
+        int maxH = 0, messyHoles = 0;
         int extraRows = (depthIdx == 0 && cleared == 0) ? ctx.readyGarbage : 0;
         int activeIncoming = (depthIdx == 0) ? ctx.totalIncoming : 0;
 
-        float bScore = evaluate_board(child.sim, maxH, holes, extraRows);
-        float reward = step_reward(cleared, prevB2B, child.sim.garbageCleared - prevGarbage, maxH, holes, activeIncoming);
+        float bScore = evaluate_board(child.sim, maxH, messyHoles, extraRows);
+        float reward = step_reward(cleared, searchAttack, prevB2B, m.spin.isSpin, m.spin.isMini,
+            child.sim.garbageCleared - prevGarbage, maxH, messyHoles, activeIncoming, extraRows);
 
         if ((maxH + extraRows) > 20 && cleared == 0) reward -= 1000.0f;
 

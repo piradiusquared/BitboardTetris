@@ -9,6 +9,8 @@ struct Movement {
     int x;
     int y;
     int r;
+
+    SpinResult spin{};
 };
 
 struct SearchState {
@@ -58,17 +60,9 @@ struct SearchContext {
     int readyGarbage = 0;
 };
 
-void to_col_major(const std::array<uint16_t, Constants::BOARD_ROW>& rows, std::array<uint32_t, Constants::BOARD_COL>& cols);
-
-int max_height(const std::array<uint32_t, Constants::BOARD_COL> cols);
-
 float evaluate_move(const GameState& afterLock, int linesCleared, int garbageClearedNow);
 
-std::vector<Movement> moveSearch(GameState& state);
-
-// overload function
 std::vector<Movement> moveSearch(const BitBoard& board, PieceType piece);
-
 
 BotDecision beamSearch(const GameState& state, int beamWidth, int depth);
 
