@@ -235,6 +235,8 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         bumpiness += bridgeDiff * bridgeDiff;
     }
 
+
+
         // int bumpLimit = (messyHoles == 0 && colHeights[9] <= colHeights[8])
         //     ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
         //     : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging)
@@ -264,6 +266,12 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         score += 0.65f * std::min(wellDepth, 4); // Softened so T-Spins compete cleanly
     }
 
+    // if (protectWell) {
+    //     int wallMin = std::min(colHeights[WELL_COL - 1], colHeights[WELL_COL + 1]);
+    //     int wellDepth = std::max(0, wallMin - colHeights[WELL_COL]);
+    //     score += 0.6f * std::min(wellDepth, 4);
+    // }
+
     if (tSlots > 0) {
         float slotVal = (s.holdPiece == PIECE_T) ? 12.0f : 10.0f;
         score += slotVal * std::min(tSlots, 2);
@@ -282,6 +290,8 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         score -= 1.0f * (effMaxH - 13) * (effMaxH - 13);
     }
 
+
+
     return score;
 }
 
@@ -289,14 +299,14 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                   int garbageClearedNow, int maxHeight, int messyHoles, int incomingLines, int extraRows) {
     float reward = 2.0f * searchAttack;
 
-    bool emergency = (maxHeight + extraRows >= 18) || (messyHoles >= 6) || (incomingLines >= 8 && maxHeight >= 11);
+    bool emergency = (maxHeight + extraRows >= 18) || (messyHoles >= 7) || (incomingLines >= 10 && maxHeight >= 13);
     bool b2bKeeper = (linesCleared == 4) || isSpin || isMini;
 
     if (linesCleared > 0) {
         if (b2bKeeper) {
             if (prevB2B >= 1) reward += 4.5f;
             if (isSpin) {
-                reward += (!isMini) ? 4.0f : 3.5f;
+                reward += (!isMini) ? 4.5f : 4.0f;
             }
         } else {
             // Non-B2B clear (Single / Double / Triple)
@@ -304,7 +314,7 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                 reward += 2.0f * linesCleared; // True emergency: break B2B to survive
             } else if (prevB2B >= 1) {
                 // Fiercely protect active B2B until impossible
-                reward -= 6.5f * linesCleared;
+                reward -= 7.0f * linesCleared;
                 reward -= 12.0f;
             } else if (messyHoles == 0 && garbageClearedNow == 0 && maxHeight <= 12) {
                 // Clean board with no B2B yet: avoid wasteful skims
@@ -323,7 +333,7 @@ static SearchContext build_search_context(const GameState& state) {
     SearchContext ctx;
     // Allow 6 so Turn-1 empty-Hold branches don't run dry at depth=5
     // (For strict 5-preview play, keep 5 here and pass depth = 4!)
-    ctx.queueLen = std::min<int>(6, (int)state.bag.size());
+    ctx.queueLen = std::min<int>(5, (int)state.bag.size());
     for (int i = 0; i < ctx.queueLen; i++) {
         ctx.queue[i] = state.bag[i];
     }

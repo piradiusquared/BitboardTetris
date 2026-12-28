@@ -277,7 +277,7 @@ int main()
                 p2BotTimer += dt;
                 if (p2BotTimer >= botInterval) {
                     p2BotTimer -= botInterval;
-                    run_bot_turn(p2, p1, p2Colours, 50, 5);
+                    run_bot_turn(p2, p1, p2Colours, 50, 4);
                 }
             }
 
@@ -285,7 +285,7 @@ int main()
                 p1BotTimer += dt;
                 if (p1BotTimer >= botInterval) {
                     p1BotTimer -= botInterval;
-                    run_bot_turn(p1, p2, p1Colours, 50, 5);
+                    run_bot_turn(p1, p2, p1Colours, 50, 4);
                 }
             } else { // human keys
                 bool leftPress = IsKeyPressed(KEY_LEFT);
@@ -435,9 +435,9 @@ int main()
             DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.65f));
             const char* msg = p1.isGameOver ? "PLAYER 2 (BOT) WINS!" : (p1IsBot ? "PLAYER 1 (BOT) WINS!" : "YOU WIN!");
             int w = MeasureText(msg, 30);
-            DrawText(msg, (screenWidth - w) / 2, screenHeight / 2 - 30, 44, WHITE);
+            DrawText(msg, (screenWidth - w) / 2, screenHeight / 2 + 50, 30, WHITE);
             int subW = MeasureText("Press R to Restart", 20);
-            DrawText("Press R to Restart", (screenWidth - subW) / 2, screenHeight / 2 + 30, 20, LIGHTGRAY);
+            DrawText("Press R to Restart", (screenWidth - subW) / 2, screenHeight / 2 + 80, 20, LIGHTGRAY);
         }
 
         // int p1BoardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
