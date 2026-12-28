@@ -47,8 +47,5 @@ std::vector<Movement> moveSearch(GameState& state);
 std::vector<Movement> moveSearch(const BitBoard& board, PieceType piece);
 
 
-float evaluate_board(const SearchState& s, int& outMaxHeight);
-float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxHeight);
-
 BotDecision beamSearch(const GameState& state, int beamWidth, int depth);
 

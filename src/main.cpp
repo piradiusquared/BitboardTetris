@@ -116,6 +116,7 @@ int main()
     InitWindow(screenWidth, screenHeight, "Bitboard tetris");
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
+    DrawFPS(100, 100);
 
     uint8_t colourBoard[BOARD_ROW][BOARD_COL];
     for (int r = 0; r < BOARD_ROW; r++) { // init colour board
@@ -279,7 +280,7 @@ int main()
             // garbage testing
 
             if (IsKeyPressed(KEY_G)) { // 4 line garbage
-                state.incGarbage.push_back({ 4, rand() % BOARD_COL, 0.5f });
+                state.incGarbage.push_back({ 1, rand() % BOARD_COL, 0.25f });
             }
 
             if (IsKeyPressed(KEY_H)) {
@@ -288,7 +289,7 @@ int main()
 
             if (IsKeyPressed(KEY_B)) { // movegen testing (single)
             // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
-                BotDecision dec = beamSearch(state, 30, 5);
+                BotDecision dec = beamSearch(state, 100, 5);
                 if (dec.found) {
                     if (dec.useHold) {
                         if (state.holdPiece == PieceType::PIECE_N) {

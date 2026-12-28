@@ -220,8 +220,10 @@ float evaluate_move(const GameState& afterLock, int linesCleared, int garbageCle
 }
 
 
-float evaluate_board(const SearchState& s, int& outMaxHeight) {
+float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int extraRows = 0) {
     int colHeights[Constants::BOARD_COL] = {0};
+    int blocksInCol[Constants::BOARD_COL] = {0};
+    int blocksAboveHole[Constants::BOARD_COL] = {0}; 
     uint16_t covered = 0;
     int holes = 0;
 
@@ -229,7 +231,9 @@ float evaluate_board(const SearchState& s, int& outMaxHeight) {
         uint16_t row = s.board.rows[r] & Constants::ROW_MASK;
         if (row == 0 && covered == 0) continue;
 
-        uint16_t newTops = row & ~covered;
+        uint16_t newTops   = row & ~covered;
+        uint16_t holesMask = covered & ~row;
+
         if (newTops) {
             for (int c = 0; c < Constants::BOARD_COL; c++) {
                 if (newTops & (1 << c)) {
@@ -237,52 +241,91 @@ float evaluate_board(const SearchState& s, int& outMaxHeight) {
                 }
             }
         }
-        holes += std::__popcount<uint16_t>(covered & ~row);
+
+        if (holesMask) {
+            holes += std::__popcount<uint16_t>(holesMask);
+            for (int c = 0; c < Constants::BOARD_COL; c++) {
+                if (holesMask & (1 << c)) {
+                    blocksAboveHole[c] = blocksInCol[c];
+                }
+            }
+        }
+
+        if (row) { // <-- NEW: count every block as we scan downward
+            for (int c = 0; c < Constants::BOARD_COL; c++) {
+                if (row & (1 << c)) {
+                    blocksInCol[c]++;
+                }
+            }
+        }
+
         covered |= row;
     }
 
-    int aggHeight = 0, maxHeight = 0, bumpiness = 0;
+    int aggHeight = 0, maxHeight = 0, bumpiness = 0, holeDepth = 0;
+
+    // Include col 8 vs col 9 whenever holes exist (or col 9 is taller than col 8)
+    int bumpLimit = (holes == 0 && colHeights[9] <= colHeights[8])
+        ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
+        : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging!)
+
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
-        if (c < Constants::BOARD_COL - 1) { // Columns 0..8
-            bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
+        holeDepth += blocksAboveHole[c];
+        if (c < bumpLimit) {
+            int diff = std::abs(colHeights[c] - colHeights[c + 1]);
+            bumpiness += diff * diff; // <-- Quadratic: 1-row step = 1, 10-row cliff = 100!
         }
     }
     outMaxHeight = maxHeight;
+    outHoles = holes;
 
     float score = 0.0f;
-    score -= 0.15f * aggHeight;
-    score -= 0.18f * bumpiness;
+    score -= 0.17f * aggHeight;
+    score -= 0.21f * bumpiness;
     score -= 7.50f * holes;
+    score -= 0.65f * holeDepth;
 
-    int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
-    score += 1.5f * std::min(wellDepth, 4);
-
-    if (s.holdPiece == PIECE_I) {
-        score += 1.5f;
+    if (holes == 0) {
+        int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
+        score += 1.5f * std::min(wellDepth, 4);
     }
-    if (maxHeight > 16) {
-        score -= 2.0f * (maxHeight - 16) * (maxHeight - 16);
+
+    if (s.holdPiece == PIECE_I) score += 1.5f;
+    if (s.attackState.b2bChain >= 1) score += 3.0f; // Keep B2B alive
+
+    int effMaxH = maxHeight + extraRows;
+    if (effMaxH > 11) {
+        score -= 1.0f * (effMaxH - 11) * (effMaxH - 11);
     }
 
     return score;
 }
 
-float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxHeight) {
+float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxHeight, int holes, int incomingLines) {
     float reward = 0.0f;
+
+    bool underPressure = (holes > 0) || (maxHeight > 12) || (incomingLines >= 4);
+
     if (linesCleared == 4) {
-        reward += 12.0f;
+        reward += 8.0f;
         if (prevB2B >= 1) reward += 4.0f;
-    } else if (linesCleared > 0 && garbageClearedNow == 0 && maxHeight <= 12) {
-        reward -= 4.0f;
+    } else if (linesCleared > 0) {
+        if (underPressure) {
+            reward += 2.0f * linesCleared; // downstack if garbage
+        } else if (garbageClearedNow == 0) {
+            reward -= 6.0f * linesCleared; // Safe 9-0 stack: don't skim!
+            if (prevB2B >= 1) reward -= 5.0f;
+        }
     }
+
     return reward;
 }
 
 BotDecision beamSearch(const GameState& state, int beamWidth = 25, int depth = 2) {
     PieceType queue[8]; // copy next queue
-    int queueLen = std::min<int>(8, (int)state.bag.size());
+    int queueLen = std::min<int>(5, (int)state.bag.size());
     for (int i = 0; i < queueLen; i++) {
         queue[i] = state.bag[i];
     }
@@ -297,6 +340,19 @@ BotDecision beamSearch(const GameState& state, int beamWidth = 25, int depth = 2
 
     std::vector<BeamNode> beam = { root };
     bool hasRootMoves = false;
+
+    int totalIncoming = 0;
+    int readyGarbage = 0;
+    bool hitDelay = false;
+    for (const auto& p : state.incGarbage) {
+        totalIncoming += p.lines;
+        if (!hitDelay && p.delayTimer <= 0.0f) {
+            readyGarbage += p.lines;
+        } else {
+            hitDelay = true;
+        }
+    }
+    readyGarbage = std::min(readyGarbage, 8);
 
     for (int d = 0; d <= depth; d++) {
         std::vector<BeamNode> nextBeam;
@@ -331,11 +387,16 @@ BotDecision beamSearch(const GameState& state, int beamWidth = 25, int depth = 2
                 child.sim.currentPiece = (child.sim.bagIdx < queueLen) ? queue[child.sim.bagIdx++] : PIECE_N;
 
                 int maxH = 0;
-                float bScore = evaluate_board(child.sim, maxH);
-                float reward = step_reward(cleared, prevB2B, child.sim.garbageCleared - prevGarbage, maxH);
+                int holes = 0;
+
+                int extraRows = (d == 0 && cleared == 0) ? readyGarbage : 0;
+                int activeIncoming = (d == 0) ? totalIncoming : 0;
+
+                float bScore = evaluate_board(child.sim, maxH, holes, extraRows);
+                float reward = step_reward(cleared, prevB2B, child.sim.garbageCleared - prevGarbage, maxH, holes, activeIncoming);
 
                 // Soft penalty if stacked into Lock-Out territory (rows 0..19) with 0 clears
-                if (maxH > 20 && cleared == 0) {
+                if ((maxH + extraRows) > 20 && cleared == 0) {
                     reward -= 1000.0f;
                 }
 
