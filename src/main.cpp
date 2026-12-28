@@ -434,7 +434,7 @@ int main()
         if (matchOver) {
             DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.65f));
             const char* msg = p1.isGameOver ? "PLAYER 2 (BOT) WINS!" : (p1IsBot ? "PLAYER 1 (BOT) WINS!" : "YOU WIN!");
-            int w = MeasureText(msg, 44);
+            int w = MeasureText(msg, 30);
             DrawText(msg, (screenWidth - w) / 2, screenHeight / 2 - 30, 44, WHITE);
             int subW = MeasureText("Press R to Restart", 20);
             DrawText("Press R to Restart", (screenWidth - subW) / 2, screenHeight / 2 + 30, 20, LIGHTGRAY);

@@ -209,19 +209,46 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
     int messyHoles = std::max(0, holes - tSlots);
 
     int aggHeight = 0, maxHeight = 0, bumpiness = 0, holeDepth = 0;
-    int bumpLimit = (messyHoles == 0 && colHeights[9] <= colHeights[8])
-        ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
-        : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging)
+
+    int WELL_COL = 6;
+    bool protectWell = (messyHoles == 0)
+        && (colHeights[WELL_COL] <= colHeights[WELL_COL - 1])
+        && (colHeights[WELL_COL] <= colHeights[WELL_COL + 1]);
 
     for (int c = 0; c < Constants::BOARD_COL; c++) {
         aggHeight += colHeights[c];
         maxHeight = std::max(maxHeight, colHeights[c]);
         holeDepth += blocksAboveHole[c];
-        if (c < bumpLimit) {
+
+        if (c < Constants::BOARD_COL - 1) {
+            // Skip both edges touching the Col-6 well
+            if (protectWell && (c == WELL_COL - 1 || c == WELL_COL)) continue;
+
             int diff = std::abs(colHeights[c] - colHeights[c + 1]);
             bumpiness += diff * diff;
         }
     }
+
+    // Keep the 6-wide left side and 3-wide right side level across the well!
+    if (protectWell) {
+        int bridgeDiff = std::abs(colHeights[WELL_COL - 1] - colHeights[WELL_COL + 1]);
+        bumpiness += bridgeDiff * bridgeDiff;
+    }
+
+        // int bumpLimit = (messyHoles == 0 && colHeights[9] <= colHeights[8])
+        //     ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
+        //     : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging)
+
+        // for (int c = 0; c < Constants::BOARD_COL; c++) {
+        //     aggHeight += colHeights[c];
+        //     maxHeight = std::max(maxHeight, colHeights[c]);
+        //     holeDepth += blocksAboveHole[c];
+        //     if (c < bumpLimit) {
+        //         int diff = std::abs(colHeights[c] - colHeights[c + 1]);
+        //         bumpiness += diff * diff;
+        //     }
+        // }
+
 
     outMaxHeight = maxHeight;
     outHoles = messyHoles;
@@ -234,7 +261,7 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
 
     if (messyHoles == 0) {
         int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
-        score += 0.7f * std::min(wellDepth, 4); // Softened so T-Spins compete cleanly
+        score += 0.65f * std::min(wellDepth, 4); // Softened so T-Spins compete cleanly
     }
 
     if (tSlots > 0) {
@@ -243,16 +270,16 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
     }
 
     if (s.holdPiece == PIECE_I) score += 1.5f;
-    if (s.holdPiece == PIECE_T) score += 2.0f;
+    if (s.holdPiece == PIECE_T) score += 2.5f;
 
     // Strongly value keeping an active B2B chain alive
     if (s.attackState.b2bChain >= 1) {
-        score += 5.0f + 0.5f * std::min(s.attackState.b2bChain, 8);
+        score += 6.0f + 0.5f * std::min(s.attackState.b2bChain, 8);
     }
 
     int effMaxH = maxHeight + extraRows;
-    if (effMaxH > 11) {
-        score -= 1.0f * (effMaxH - 11) * (effMaxH - 11);
+    if (effMaxH > 15) {
+        score -= 1.0f * (effMaxH - 13) * (effMaxH - 13);
     }
 
     return score;
@@ -262,14 +289,14 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                   int garbageClearedNow, int maxHeight, int messyHoles, int incomingLines, int extraRows) {
     float reward = 2.0f * searchAttack;
 
-    bool emergency = (maxHeight + extraRows >= 15) || (messyHoles >= 4) || (incomingLines >= 8 && maxHeight >= 11);
-    bool b2bKeeper = (linesCleared == 4) || isSpin;
+    bool emergency = (maxHeight + extraRows >= 18) || (messyHoles >= 6) || (incomingLines >= 8 && maxHeight >= 11);
+    bool b2bKeeper = (linesCleared == 4) || isSpin || isMini;
 
     if (linesCleared > 0) {
         if (b2bKeeper) {
-            if (prevB2B >= 1) reward += 4.0f;
+            if (prevB2B >= 1) reward += 4.5f;
             if (isSpin) {
-                reward += (!isMini) ? 4.0f : 2.5f;
+                reward += (!isMini) ? 4.0f : 3.5f;
             }
         } else {
             // Non-B2B clear (Single / Double / Triple)
@@ -277,7 +304,7 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                 reward += 2.0f * linesCleared; // True emergency: break B2B to survive
             } else if (prevB2B >= 1) {
                 // Fiercely protect active B2B until impossible
-                reward -= 5.0f * linesCleared;
+                reward -= 6.5f * linesCleared;
                 reward -= 12.0f;
             } else if (messyHoles == 0 && garbageClearedNow == 0 && maxHeight <= 12) {
                 // Clean board with no B2B yet: avoid wasteful skims
