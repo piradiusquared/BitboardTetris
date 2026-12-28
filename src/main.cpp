@@ -81,6 +81,114 @@ void commit_placement(GameState& state, GameState& opponentState,
     state.lastMoveRotate = false;
 }
 
+// Executes 1 move for either P1 (in Bot vs Bot) or P2
+void run_bot_turn(
+    GameState& self,
+    GameState& opp,
+    uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
+    int beamWidth,
+    int depth
+) {
+    BotDecision dec = beamSearch(self, beamWidth, depth);
+    if (!dec.found) {
+        self.isGameOver = true;
+        return;
+    }
+
+    if (dec.useHold) {
+        if (self.holdPiece == PieceType::PIECE_N) {
+            self.holdPiece = self.currentPiece;
+            self.currentPiece = self.bag.front();
+            self.bag.pop_front();
+        } else {
+            std::swap(self.currentPiece, self.holdPiece);
+        }
+        self.canHold = false;
+    }
+
+    self.pieceX = dec.move.x;
+    self.pieceY = dec.move.y;
+    self.rotation = dec.move.r;
+
+    commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
+}
+
+// Draws Hold, Garbage Meter, 10x20 Grid, Active/Ghost Piece, Next Queue, and Stats for ANY boardLeft
+void draw_player_panel(
+    const GameState& s,
+    const uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
+    int boardLeft,
+    int boardTop,
+    const char* label,
+    const Color colors[]
+) {
+    int boardRight = boardLeft + (Constants::BOARD_COL * CELL_SIZE);
+
+    draw_hold_box(s.holdPiece, boardLeft, boardTop, colors, s.canHold);
+    draw_next_box(s.bag, boardRight, boardTop, colors);
+    draw_garbage_meter(s.incGarbage, boardLeft, boardTop); // (Or pass s if yours takes GameState&)
+
+    // 1. Draw locked blocks (rows 18..39 so high stacks poke above ceiling) and visible grid (20..39)
+    for (int row = 18; row < Constants::BOARD_ROW; row++) {
+        for (int col = 0; col < Constants::BOARD_COL; col++) {
+            int px = boardLeft + col * CELL_SIZE;
+            int py = boardTop + (row - 20) * CELL_SIZE;
+            uint8_t cid = colourBoard[row][col];
+
+            if (cid != EMPTY_COLOR_ID) {
+                DrawRectangle(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, colors[cid]);
+            } else if (row >= 20) {
+                DrawRectangleLines(px, py, CELL_SIZE, CELL_SIZE, GetColor(0x1F1F1FFF));
+            }
+        }
+    }
+
+    // 2. Board Border
+    DrawRectangleLinesEx(
+        Rectangle{ (float)boardLeft, (float)boardTop, (float)(Constants::BOARD_COL * CELL_SIZE), (float)(20 * CELL_SIZE) },
+        2.0f, WHITE
+    );
+
+    // 3. Ghost + Active Falling Piece
+    if (!s.isGameOver && s.currentPiece != PIECE_N) {
+        const PieceData& activeData = PIECES[s.currentPiece];
+        int ghostY = get_drop_y(s);
+
+        for (int r = 0; r < 4; r++) {
+            uint16_t row_mask = activeData.shape[s.rotation][r];
+            for (int c = 0; c < 4; c++) {
+                if (row_mask & (1 << c)) {
+                    int drawX = boardLeft + (s.pieceX + c) * CELL_SIZE;
+                    int drawGhostY = boardTop + (ghostY + r - 20) * CELL_SIZE;
+                    int drawY = boardTop + (s.pieceY + r - 20) * CELL_SIZE;
+
+                    DrawRectangle(drawX + 1, drawGhostY + 1, CELL_SIZE - 2, CELL_SIZE - 2, Fade(colors[s.currentPiece], 0.25f));
+                    DrawRectangle(drawX + 1, drawY + 1, CELL_SIZE - 2, CELL_SIZE - 2, colors[s.currentPiece]);
+                }
+            }
+        }
+    }
+
+    // 4. Label & Stats under Hold box
+    DrawText(label, boardLeft, boardTop - 50, 18, WHITE);
+
+    int statX = boardLeft - BOX_WIDTH - BOX_GAP;
+    int statY = boardTop + 135;
+    float safeTime = std::max(s.matchTime, 0.001f);
+    float pps = s.piecesPlaced / safeTime;
+    float apm = (s.totalAttack / safeTime) * 60.0f;
+    float vs  = ((s.totalAttack + s.garbageCleared) / safeTime) * 100.0f;
+    float app = float(s.totalAttack) / float(std::max(s.piecesPlaced, 1));
+
+    DrawText(TextFormat("COMBO: %d", std::max(0, s.attackState.combo)), statX, statY, 16, WHITE);
+    DrawText(TextFormat("B2B: %d", s.attackState.b2bChain), statX, statY + 22, 16, GOLD);
+    DrawText(TextFormat("SENT: %d", s.totalAttack), statX, statY + 44, 16, SKYBLUE);
+    DrawText(TextFormat("PPS: %.2f", pps), statX, statY + 72, 15, LIGHTGRAY);
+    DrawText(TextFormat("APM: %.1f", apm), statX, statY + 92, 15, LIGHTGRAY);
+    DrawText(TextFormat("VS: %.1f", vs), statX, statY + 112, 15, LIGHTGRAY);
+    DrawText(TextFormat("APP: %.3f", app), statX, statY + 132, 15, LIGHTGRAY);
+}
+
 // local constants
 constexpr float DAS = 0.11f; // in ms
 int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
@@ -101,296 +209,294 @@ int main()
     float dasTimer = 0.0f;
     float arrTimer = 0.0f;
 
-    GameState state = init_state();
-    GameState opponentState = init_state();
-
-    // printf("Gamestate:\npiecex: %d\npiecey: %d\nrotation: %d\nlastmoverotate: %d\n", state.pieceX, state.pieceY, state.rotation, state.lastMoveRotate);
-    // printf("lastkickidx: %d\nholdpiece: %d\ncanhold: %d\ncurrenpiece: %d\n", state.lastKickIdx, state.holdPiece, state.canHold, state.currentPiece);
-
-    // printf("piecesplaced: %d\ntotalattack: %d\ngarbageclear: %d\ngameover: %d\nmatchtime: %.1f\n", state.piecesPlaced, state.totalAttack, state.garbageCleared, state.isGameOver, state.matchTime);
-    
-
-    const int screenWidth = MARGIN_LEFT + (BOARD_COL * CELL_SIZE) + BOX_GAP + BOX_WIDTH + 32;
-    const int screenHeight = MARGIN_TOP + (20 * CELL_SIZE) + 40; // 20 visible rows + margins
+    const int screenWidth = 1240;
+    const int screenHeight = 700;
+    const int p1BoardLeft = 160;
+    const int p2BoardLeft = 780;
 
     InitWindow(screenWidth, screenHeight, "Bitboard tetris");
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
-    DrawFPS(100, 100);
 
-    uint8_t colourBoard[BOARD_ROW][BOARD_COL];
+    GameState p1 = init_state();
+    GameState p2 = init_state();
+    uint8_t p1Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
+    uint8_t p2Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
+
     for (int r = 0; r < BOARD_ROW; r++) { // init colour board
         for (int c = 0; c < BOARD_COL; c++) {
-            colourBoard[r][c] = EMPTY_COLOR_ID;
+            p1Colours[r][c] = EMPTY_COLOR_ID;
+            p2Colours[r][c] = EMPTY_COLOR_ID;
         }
     }
+
+    bool p1IsBot = false; // Press TAB to toggle P1 between HUMAN and BOT!
+    float botPPS = 2.5f;  // Press [ / ] to slow down or speed up bots
+    float p1BotTimer = 0.0f;
+    float p2BotTimer = -0.5f / botPPS;
 
     bool isPaused = false;
 
     while (!WindowShouldClose()) {
 
-        if (IsKeyPressed(KEY_ESCAPE)) {
-            isPaused = !isPaused;
-        }
-        if (IsKeyPressed(KEY_R)) { //test 
-            reset_state(state);
-            reset_state(opponentState);
+        if (IsKeyPressed(KEY_ESCAPE)) isPaused = !isPaused;
 
-            sync_color_board_from_bitboard(state.board, colourBoard);
+        if (IsKeyPressed(KEY_TAB)) {
+            p1IsBot = !p1IsBot;
+            p1BotTimer = 0.0f;
+        }
+        if (IsKeyPressed(KEY_LEFT_BRACKET))  botPPS = std::max(0.5f, botPPS - 0.5f);
+        if (IsKeyPressed(KEY_RIGHT_BRACKET)) botPPS = std::min(15.0f, botPPS + 0.5f);
+
+        if (IsKeyPressed(KEY_R)) {
+            reset_state(p1);
+            reset_state(p2);
+            // Wipe both p1Colours & p2Colours to EMPTY_COLOR_ID (7)...
+            p1BotTimer = 0.0f;
+            p2BotTimer = -0.5f / botPPS;
+
+            dasTimer = 0.0f; arrTimer = 0.0f; heldDir = 0;
+
+            sync_color_board_from_bitboard(p1.board, p1Colours);
+            sync_color_board_from_bitboard(p2.board, p2Colours);
         }
 
-        if (!isPaused && !state.isGameOver) {
+        bool matchOver = p1.isGameOver || p2.isGameOver;
+
+        if (!isPaused && !matchOver) {
             float dt = std::min(GetFrameTime(), 0.05f);
-            update_garbage_timers(state, dt);
-            state.matchTime += dt;
+            float botInterval = 1.0f / botPPS;
 
-            bool leftPress = IsKeyPressed(KEY_LEFT);
-            bool rightPress = IsKeyPressed(KEY_RIGHT);
-            bool leftHeld = IsKeyDown(KEY_LEFT);
-            bool rightHeld = IsKeyDown(KEY_RIGHT);
+            p1.matchTime += dt;
+            p2.matchTime += dt;
 
-            if (leftPress) {
-                if (!is_colliding(state.board, state.currentPiece, 
-                    state.rotation, state.pieceX - 1, state.pieceY)) {
-                        state.pieceX--;
-                        state.lastMoveRotate = false; // test this
-                    }
-                heldDir = -1;
-                dasTimer = 0.0f;
-                arrTimer = 0.0f;
+            update_garbage_timers(p1, dt);
+            update_garbage_timers(p2, dt);
 
-                state.lastMoveRotate = false;
-            } else if (rightPress) {
-                if (!is_colliding(state.board, state.currentPiece, 
-                    state.rotation, state.pieceX + 1, state.pieceY)) {
-                        state.pieceX++;
-                        state.lastMoveRotate = false;
-                    }
-                heldDir = 1;
-                dasTimer = 0.0f;
-                arrTimer = 0.0f;
-
-                state.lastMoveRotate = false;
+            if (!p1.isGameOver) {
+                p2BotTimer += dt;
+                if (p2BotTimer >= botInterval) {
+                    p2BotTimer -= botInterval;
+                    run_bot_turn(p2, p1, p2Colours, 50, 5);
+                }
             }
 
-            if (heldDir == -1 && !leftHeld)  heldDir = rightHeld ? 1 : 0;
-            if (heldDir ==  1 && !rightHeld) heldDir = leftHeld ? -1 : 0;
+            if (p1IsBot) {
+                p1BotTimer += dt;
+                if (p1BotTimer >= botInterval) {
+                    p1BotTimer -= botInterval;
+                    run_bot_turn(p1, p2, p1Colours, 50, 5);
+                }
+            } else { // human keys
+                bool leftPress = IsKeyPressed(KEY_LEFT);
+                bool rightPress = IsKeyPressed(KEY_RIGHT);
+                bool leftHeld = IsKeyDown(KEY_LEFT);
+                bool rightHeld = IsKeyDown(KEY_RIGHT);
 
-            if (heldDir == 0) {
-                dasTimer = 0.0f;
-                arrTimer = 0.0f;
-            } else {
-                dasTimer += dt;
-                if (dasTimer >= DAS) {
-                    if (ARR <= 0.0f) {
-                        // 0 ARR: Instant snap to wall
-                        while (!is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX + heldDir, state.pieceY)) {
-                            state.pieceX += heldDir;
+                if (leftPress) {
+                    if (!is_colliding(p1.board, p1.currentPiece, 
+                        p1.rotation, p1.pieceX - 1, p1.pieceY)) {
+                            p1.pieceX--;
                         }
-                    } else {
-                        arrTimer += dt;
-                        while (arrTimer >= ARR) {
-                            arrTimer -= ARR;
-                            if (!is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX + heldDir, state.pieceY)) {
-                                state.pieceX += heldDir;
+                    heldDir = -1;
+                    dasTimer = 0.0f;
+                    arrTimer = 0.0f;
+
+                    p1.lastMoveRotate = false;
+                } else if (rightPress) {
+                    if (!is_colliding(p1.board, p1.currentPiece, 
+                        p1.rotation, p1.pieceX + 1, p1.pieceY)) {
+                            p1.pieceX++;
+                        }
+                    heldDir = 1;
+                    dasTimer = 0.0f;
+                    arrTimer = 0.0f;
+
+                    p1.lastMoveRotate = false;
+                }
+
+                if (heldDir == -1 && !leftHeld)  heldDir = rightHeld ? 1 : 0;
+                if (heldDir ==  1 && !rightHeld) heldDir = leftHeld ? -1 : 0;
+
+                if (heldDir == 0) {
+                    dasTimer = 0.0f;
+                    arrTimer = 0.0f;
+                } else {
+                    dasTimer += dt;
+                    if (dasTimer >= DAS) {
+                        if (ARR <= 0.0f) {
+                            // 0 ARR: Instant snap to wall
+                            while (!is_colliding(p1.board, p1.currentPiece, p1.rotation, p1.pieceX + heldDir, p1.pieceY)) {
+                                p1.pieceX += heldDir;
+                            }
+                        } else {
+                            arrTimer += dt;
+                            while (arrTimer >= ARR) {
+                                arrTimer -= ARR;
+                                if (!is_colliding(p1.board, p1.currentPiece, p1.rotation, p1.pieceX + heldDir, p1.pieceY)) {
+                                    p1.pieceX += heldDir;
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (IsKeyDown(KEY_DOWN) && SDF == 0.0f) {
-                int newY = get_drop_y(state);
-                if (newY != state.pieceY) {
-                    state.lastMoveRotate = false;
-                }
-                state.pieceY = newY;
-            }
-
-            if (IsKeyPressed(KEY_UP)) {
-                int nextRot = (state.rotation + 1) % 4;
-                try_rotate(state, nextRot);
-            }
-            if (IsKeyPressed(KEY_LEFT_SHIFT)) {
-                int r = (state.rotation - 1) % 4;
-                int nextRot = (r < 0) ? (r + 4) : r;
-                try_rotate(state, nextRot);
-            }
-            if (IsKeyPressed(KEY_W)) {
-                int nextRot = (state.rotation + 2) % 4;
-                try_rotate(state, nextRot);
-            }
-
-            if (IsKeyPressed(KEY_SPACE)) {
-                int dropY = get_drop_y(state);
-
-                if (dropY > state.pieceY) {
-                    state.lastMoveRotate = false;
-                }
-
-                SpinResult spin;
-
-                if (state.lastMoveRotate && state.currentPiece != PIECE_O) {
-                    if (state.currentPiece == PIECE_T) {
-                        spin = check_tspin(state, dropY);
-                        // Put your 3-corner T-Spin check here using (pieceX, dropY)
-                    } else {
-                        // All-Spin (All-Mini+) immobile check at (pieceX, dropY)
-                        spin = check_allspin(state, dropY);
+                if (IsKeyDown(KEY_DOWN) && SDF == 0.0f) {
+                    int newY = get_drop_y(p1);
+                    if (newY != p1.pieceY) {
+                        p1.lastMoveRotate = false;
                     }
+                    p1.pieceY = newY;
                 }
-                state.pieceY = dropY;
 
-                commit_placement(state, opponentState, colourBoard, dropY, spin);
+                if (IsKeyPressed(KEY_UP)) {
+                    int nextRot = (p1.rotation + 1) % 4;
+                    try_rotate(p1, nextRot);
+                }
+                if (IsKeyPressed(KEY_LEFT_SHIFT)) {
+                    int r = (p1.rotation - 1) % 4;
+                    int nextRot = (r < 0) ? (r + 4) : r;
+                    try_rotate(p1, nextRot);
+                }
+                if (IsKeyPressed(KEY_W)) {
+                    int nextRot = (p1.rotation + 2) % 4;
+                    try_rotate(p1, nextRot);
+                }
 
-                // std::array<uint32_t, Constants::BOARD_COL> columns = {};
-                // to_col_major(state.board.rows, columns);
-                // for (int i = 0; i < 10; i++) {
-                //     printf("%b\n", columns[i]);
-                // }
-                // printf("Max length: %d\n", max_height(columns));
-                // std::vector<Movement> validMoves = moveSearch(state);
-                
-                // printf("Total moves: %ld\n", validMoves.size());
-                // printf("Printing first 8 moves:\n");
-                // for (int i = 0; i < 8; i++) {
-                //     printf("X: %d, Y: %d, R: %d\n", validMoves[i].x, validMoves[i].y, validMoves[i].r);
-                // }
-            }
+                if (IsKeyPressed(KEY_SPACE)) {
+                    int dropY = get_drop_y(p1);
 
-            if (IsKeyPressed(KEY_A)) {
-                if (state.canHold) {
-                    if (state.holdPiece == PieceType::PIECE_N) {
-                        state.holdPiece = state.currentPiece;
-                        state.currentPiece = state.bag.front();
-                        state.bag.pop_front();
-                    } else {
-                        PieceType temp = state.currentPiece;
-                        state.currentPiece = state.holdPiece;
-                        state.holdPiece = temp;
+                    if (dropY > p1.pieceY) {
+                        p1.lastMoveRotate = false;
                     }
-                    state.pieceX = 3;
-                    state.pieceY = 18;
-                    state.rotation = 0;
-                    state.canHold = false;
-                }
-                state.lastMoveRotate = false;
-            }
 
-            // garbage testing
+                    SpinResult spin;
 
-            if (IsKeyPressed(KEY_G)) { // 4 line garbage
-                state.incGarbage.push_back({ 1, rand() % BOARD_COL, 0.25f });
-            }
-
-            if (IsKeyPressed(KEY_H)) {
-                state.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
-            }
-
-            if (IsKeyPressed(KEY_B)) { // movegen testing (single)
-            // if (IsKeyDown(KEY_B)) { // movegen testing (stress test)
-                BotDecision dec = beamSearch(state, 100, 5);
-                if (dec.found) {
-                    if (dec.useHold) {
-                        if (state.holdPiece == PieceType::PIECE_N) {
-                            state.holdPiece = state.currentPiece;
-                            state.currentPiece = state.bag.front();
-                            state.bag.pop_front();
+                    if (p1.lastMoveRotate && p1.currentPiece != PIECE_O) {
+                        if (p1.currentPiece == PIECE_T) {
+                            spin = check_tspin(p1, dropY);
+                            // Put your 3-corner T-Spin check here using (pieceX, dropY)
                         } else {
-                            std::swap(state.currentPiece, state.holdPiece);
+                            // All-Spin (All-Mini+) immobile check at (pieceX, dropY)
+                            spin = check_allspin(p1, dropY);
                         }
-                        state.canHold = false;
                     }
+                    p1.pieceY = dropY;
 
-                    state.pieceX = dec.move.x;
-                    state.pieceY = dec.move.y;
-                    state.rotation = dec.move.r;
-
-                    commit_placement(state, opponentState, colourBoard, state.pieceY, dec.move.spin);
+                    commit_placement(p1, p2, p1Colours, dropY, spin);
                 }
+
+                if (IsKeyPressed(KEY_A)) {
+                    if (p1.canHold) {
+                        if (p1.holdPiece == PieceType::PIECE_N) {
+                            p1.holdPiece = p1.currentPiece;
+                            p1.currentPiece = p1.bag.front();
+                            p1.bag.pop_front();
+                        } else {
+                            PieceType temp = p1.currentPiece;
+                            p1.currentPiece = p1.holdPiece;
+                            p1.holdPiece = temp;
+                        }
+                        p1.pieceX = 3;
+                        p1.pieceY = 18;
+                        p1.rotation = 0;
+                        p1.canHold = false;
+                        p1.lastMoveRotate = false;
+                    }
+                }
+
+                // garbage testing
+
+                if (IsKeyPressed(KEY_G)) { // 4 line garbage
+                    p1.incGarbage.push_back({ 1, rand() % BOARD_COL, 0.25f });
+                }
+
+                if (IsKeyPressed(KEY_H)) {
+                    p1.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
+                }
+
             }
 
-            // if (IsKeyPressed(KEY_K)) { // clutch testing
-            //     state.board.reset();
-            //     // Row 19 (above ceiling): cols 0..2 and 7..9 filled, middle 3..6 open
-            //     state.board.rows[19] = 0b1110000111;
-            //     // Row 20 (top visible row): support blocks under cols 3..6 so I-piece stops at row 19!
-            //     state.board.rows[20] = 0b0001111000;
 
-            //     // Sync colourBoard to match (wipe to 7 first, then sync)
-            //     for (int r = 0; r < Constants::BOARD_ROW; r++)
-            //         for (int c = 0; c < Constants::BOARD_COL; c++) colourBoard[r][c] = 7;
-            //     sync_color_board_from_bitboard(state.board, colourBoard);
-
-            //     // Spawn a horizontal I-piece right above the gap
-            //     state.currentPiece = PIECE_I;
-            //     state.pieceX = 3;
-            //     state.pieceY = 18;
-            //     state.rotation = 0;
-            // }
         }
-
 
         // raylib rendering
         BeginDrawing();
         ClearBackground(GetColor(0x0C0C0CFF)); // background color (make constant)
-        int boardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
 
-        draw_hold_box(state.holdPiece, MARGIN_LEFT, MARGIN_TOP, PIECE_COLORS, state.canHold);
-        draw_next_box(state.bag, boardRight, MARGIN_TOP, PIECE_COLORS);
-        draw_garbage_meter(state.incGarbage, MARGIN_LEFT, MARGIN_TOP);
+        draw_player_panel(p1, p1Colours, p1BoardLeft, MARGIN_TOP, p1IsBot ? "P1 (BOT)" : "P1 (HUMAN)", PIECE_COLORS);
+        draw_player_panel(p2, p2Colours, p2BoardLeft, MARGIN_TOP, "P2 (BOT)", PIECE_COLORS);
 
+        DrawLine(620, 40, 620, screenHeight - 40, GetColor(0x2A2A2AFF));
+        DrawText(TextFormat("TAB: Toggle P1 Mode | [ / ]: Bot Speed (%.1f PPS) | R: Restart", botPPS),
+                340, screenHeight - 28, 16, LIGHTGRAY);
+
+        if (matchOver) {
+            DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.65f));
+            const char* msg = p1.isGameOver ? "PLAYER 2 (BOT) WINS!" : (p1IsBot ? "PLAYER 1 (BOT) WINS!" : "YOU WIN!");
+            int w = MeasureText(msg, 44);
+            DrawText(msg, (screenWidth - w) / 2, screenHeight / 2 - 30, 44, WHITE);
+            int subW = MeasureText("Press R to Restart", 20);
+            DrawText("Press R to Restart", (screenWidth - subW) / 2, screenHeight / 2 + 30, 20, LIGHTGRAY);
+        }
+
+        // int p1BoardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
+        // int p2BoardRight = 760 + (BOARD_COL * CELL_SIZE);
+
+        // draw_hold_box(state.holdPiece, MARGIN_LEFT, MARGIN_TOP, PIECE_COLORS, state.canHold);
+        // draw_next_box(state.bag, p1BoardRight, MARGIN_TOP, PIECE_COLORS);
+        // draw_garbage_meter(state.incGarbage, MARGIN_LEFT, MARGIN_TOP);
     
-        // outline and placed blocks
-        for (int row = 2; row < BOARD_ROW; row++) {
-            for (int col = 0; col < BOARD_COL; col++) {
-                int px = col_to_px(col);
-                int py = row_to_py(row);
+        // // outline and placed blocks
+        // for (int row = 2; row < BOARD_ROW; row++) {
+        //     for (int col = 0; col < BOARD_COL; col++) {
+        //         int px = col_to_px(col);
+        //         int py = row_to_py(row);
 
-                uint8_t color_id = colourBoard[row][col];
+        //         uint8_t color_id = colourBoard[row][col];
 
-                if (color_id >= 0) {
-                    // draw placed blocks
-                    DrawRectangle(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[color_id]);
-                } else {
-                    // otherwise draw the outline
-                    DrawRectangleLines(px, py, CELL_SIZE, CELL_SIZE, GetColor(0x1F1F1FFF));
-                }
-            }
-        }
+        //         if (color_id >= 0) {
+        //             // draw placed blocks
+        //             DrawRectangle(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[color_id]);
+        //         } else {
+        //             // otherwise draw the outline
+        //             DrawRectangleLines(px, py, CELL_SIZE, CELL_SIZE, GetColor(0x1F1F1FFF));
+        //         }
+        //     }
+        // }
 
-        DrawRectangleLinesEx(
-            Rectangle{ (float)MARGIN_LEFT, (float)MARGIN_TOP, (float)(BOARD_COL * CELL_SIZE), (float)(20 * CELL_SIZE) },
-            2.0f, WHITE
-        );
+        // DrawRectangleLinesEx(
+        //     Rectangle{ (float)MARGIN_LEFT, (float)MARGIN_TOP, (float)(BOARD_COL * CELL_SIZE), (float)(20 * CELL_SIZE) },
+        //     2.0f, WHITE
+        // );
 
-        draw_ghost_piece(state);
+        // draw_ghost_piece(state);
 
-        display_stats(state, opponentState);
+        // display_stats(state, opponentState);
     
-        if (isPaused) {
-            DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
+        // if (isPaused) {
+        //     DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
 
-            const char* title = "PAUSED";
-            int titleWidth = MeasureText(title, 40);
-            DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
+        //     const char* title = "PAUSED";
+        //     int titleWidth = MeasureText(title, 40);
+        //     DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
 
-            const char* hint = "Press ESC to Resume";
-            int hintWidth = MeasureText(hint, 18);
-            DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
-        }
+        //     const char* hint = "Press ESC to Resume";
+        //     int hintWidth = MeasureText(hint, 18);
+        //     DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
+        // }
 
-        if (state.isGameOver) {
-            DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
+        // if (state.isGameOver) {
+        //     DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
 
-            const char* title = "GAME OVER";
-            int titleWidth = MeasureText(title, 40);
-            DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
+        //     const char* title = "GAME OVER";
+        //     int titleWidth = MeasureText(title, 40);
+        //     DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
 
-            const char* hint = "Press R to Restart";
-            int hintWidth = MeasureText(hint, 18);
-            DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
-        }
+        //     const char* hint = "Press R to Restart";
+        //     int hintWidth = MeasureText(hint, 18);
+        //     DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
+        // }
 
         EndDrawing();
     }
