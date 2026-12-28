@@ -306,8 +306,7 @@ int main()
                     state.pieceY = dec.move.y;
                     state.rotation = dec.move.r;
 
-                    SpinResult noSpin;
-                    commit_placement(state, opponentState, colourBoard, state.pieceY, noSpin);
+                    commit_placement(state, opponentState, colourBoard, state.pieceY, dec.move.spin);
                 }
             }
 

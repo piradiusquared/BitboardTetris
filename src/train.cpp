@@ -46,15 +46,18 @@ void commit_placement_headless(GameState& state, GameState& opponentState,
 
 int main() 
 {
-    const int NUM_GAMES = 20;
+    const int NUM_GAMES = 50;
     const int MAX_PIECES = 200;
-    const bool ENABLE_GARBAGE = true; // Toggle false for pure offense, true for cheese test
+    const bool ENABLE_GARBAGE = false; // Toggle false for pure offense, true for cheese test
 
     long long totalPieces = 0;
     long long totalAttack = 0;
     long long totalGarbageCleared = 0;
     int topOuts = 0;
     double totalThinkSec = 0.0;
+
+    int tspin = 0;
+    int allspin = 0;
 
     for (int g = 0; g < NUM_GAMES; g++) {
         // srand(1000 + g); // Fixed seed per game for repeatable benchmarks!
@@ -92,8 +95,11 @@ int main()
             state.pieceY = dec.move.y;
             state.rotation = dec.move.r;
 
-            SpinResult noSpin;
-            commit_placement_headless(state, opponentState, state.pieceY, noSpin);
+            if (dec.move.spin.isSpin) tspin += 1;
+            if (dec.move.spin.isMini) allspin += 1;
+            
+
+            commit_placement_headless(state, opponentState, state.pieceY, dec.move.spin);
 
             if (state.isGameOver) break;
 
@@ -118,4 +124,6 @@ int main()
     printf("Avg APP      : %.3f\n", app);
     printf("Avg Garbage  : %.1f cleared/game\n", double(totalGarbageCleared) / NUM_GAMES);
     printf("Think Speed  : %.2f ms/move (Max Bot PPS: %.1f/s)\n", avgMsPerMove, maxBotPPS);
+    printf("TSPINS       : %d\n", tspin);
+    printf("ALLSPIN      : %d\n", allspin);
 }
