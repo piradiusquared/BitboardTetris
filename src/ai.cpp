@@ -289,9 +289,6 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
     if (effMaxH > 15) {
         score -= 1.0f * (effMaxH - 13) * (effMaxH - 13);
     }
-
-
-
     return score;
 }
 
@@ -299,7 +296,7 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                   int garbageClearedNow, int maxHeight, int messyHoles, int incomingLines, int extraRows) {
     float reward = 2.0f * searchAttack;
 
-    bool emergency = (maxHeight + extraRows >= 18) || (messyHoles >= 7) || (incomingLines >= 10 && maxHeight >= 13);
+    bool emergency = (maxHeight + extraRows >= 18) || (messyHoles >= 7) || (incomingLines >= 10 && maxHeight >= 15);
     bool b2bKeeper = (linesCleared == 4) || isSpin || isMini;
 
     if (linesCleared > 0) {
@@ -316,7 +313,7 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
                 // Fiercely protect active B2B until impossible
                 reward -= 7.0f * linesCleared;
                 reward -= 12.0f;
-            } else if (messyHoles == 0 && garbageClearedNow == 0 && maxHeight <= 12) {
+            } else if (messyHoles == 0 && garbageClearedNow == 0 && maxHeight <= 14) {
                 // Clean board with no B2B yet: avoid wasteful skims
                 reward -= 6.0f * linesCleared;
             } else if (messyHoles > 0 || incomingLines >= 4) {

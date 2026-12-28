@@ -33,6 +33,16 @@ struct GarbagePacket {
     float delayTimer;
 };
 
+struct TetrioRNG {
+    uint64_t t = 1;
+
+    void init(int64_t seed);
+
+    uint64_t next();
+
+    double next_float();
+};
+
 struct GameState {
     // Board and piece
 
@@ -48,6 +58,8 @@ struct GameState {
     // Queue and hold
     PieceType holdPiece = PieceType::PIECE_N;
     bool canHold = true; // defaults true, holdable
+
+    TetrioRNG rng;
     std::deque<PieceType> bag;
 
     // Attack and stats
@@ -62,6 +74,8 @@ struct GameState {
     float matchTime = 0.0f;
 
 };
+
+void fill_bag_tetrio(GameState& state);
 
 // Functions
 bool is_colliding(const GameState& state); // read only
@@ -96,9 +110,9 @@ void fillBag(GameState& state);
 
 // qol
 
-GameState init_state();
+GameState init_state(uint64_t seed);
 
-void reset_state(GameState& state);
+void reset_state(GameState& state, uint64_t seed);
 
 
 // overloads

@@ -674,13 +674,19 @@ void BitBoard::reset() {
     cols = {0};
 }
 
-GameState init_state()
+GameState init_state(uint64_t seed)
 {
     GameState state = {0};
     state.board.reset(); // reset the board
+    state.rng.init(seed);
 
-    fillBag(state);
-    fillBag(state);
+    // fillBag(state);
+    // fillBag(state);
+    // state.currentPiece = state.bag.front();
+    // state.bag.pop_front();
+    fill_bag_tetrio(state);
+    fill_bag_tetrio(state);
+
     state.currentPiece = state.bag.front();
     state.bag.pop_front();
 
@@ -693,9 +699,10 @@ GameState init_state()
     return state;
 }
 
-void reset_state(GameState& state)
+void reset_state(GameState& state, uint64_t seed)
 {
     state.board.reset();
+    state.rng.init(seed);
 
     state.lastMoveRotate = false;
     state.lastKickIdx = 0;
@@ -704,8 +711,10 @@ void reset_state(GameState& state)
     state.canHold = true;
     state.bag.clear();
 
-    fillBag(state);
-    fillBag(state);
+    // fillBag(state);
+    // fillBag(state);
+    fill_bag_tetrio(state);
+    fill_bag_tetrio(state);
     state.currentPiece = state.bag.front();
     state.bag.pop_front();
     state.pieceX = 3;
@@ -854,4 +863,35 @@ SpinResult check_allspin_overload(const BitBoard& board, PieceType currentPiece,
         res.isMini = true;
     }
     return res;
+}
+
+
+// --- TETRIO exporting ---
+
+void TetrioRNG::init(int64_t seed) {
+    int64_t s = seed % 2147483647LL;
+    if (s <= 0) s += 2147483646LL;
+    t = (uint64_t)s;
+}
+
+uint64_t TetrioRNG::next() {
+    t = (16807ULL * t) % 2147483647ULL;
+    return t;
+}
+
+double TetrioRNG::next_float() {
+    return double(next() - 1) / 2147483646.0;
+}
+
+void fill_bag_tetrio( GameState& state) {
+    PieceType pieces[7] = {
+        PIECE_Z, PIECE_L, PIECE_O, PIECE_S, PIECE_I, PIECE_J, PIECE_T
+    };
+    for (int i = 6; i > 0; i--) {
+        int r = (int)(state.rng.next_float() * (i + 1));
+        std::swap(pieces[i], pieces[r]);
+    }
+    for (int i = 0; i < 7; i++) {
+        state.bag.push_back(pieces[i]);
+    }
 }

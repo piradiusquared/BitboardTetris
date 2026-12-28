@@ -68,7 +68,7 @@ void commit_placement(GameState& state, GameState& opponentState,
     ui_push_garbage(state, colourBoard, totalTanked);
 
     if (state.bag.size() <= 7) {
-        fillBag(state);
+        fill_bag_tetrio(state);
     }
     state.currentPiece = state.bag.front();
     state.bag.pop_front();
@@ -218,8 +218,10 @@ int main()
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
-    GameState p1 = init_state();
-    GameState p2 = init_state();
+    uint64_t seed = rand();
+
+    GameState p1 = init_state(seed);
+    GameState p2 = init_state(seed);
     uint8_t p1Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
     uint8_t p2Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
 
@@ -249,8 +251,9 @@ int main()
         if (IsKeyPressed(KEY_RIGHT_BRACKET)) botPPS = std::min(15.0f, botPPS + 0.5f);
 
         if (IsKeyPressed(KEY_R)) {
-            reset_state(p1);
-            reset_state(p2);
+            seed = rand();
+            reset_state(p1, seed);
+            reset_state(p2, seed);
             // Wipe both p1Colours & p2Colours to EMPTY_COLOR_ID (7)...
             p1BotTimer = 0.0f;
             p2BotTimer = -0.5f / botPPS;
