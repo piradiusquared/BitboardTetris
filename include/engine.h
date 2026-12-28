@@ -75,6 +75,7 @@ void lock_piece(GameState& state);
 
 int clear_lines(GameState& state);
 bool is_board_empty(GameState& state);
+bool is_board_empty(BitBoard& board);
 
 SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);

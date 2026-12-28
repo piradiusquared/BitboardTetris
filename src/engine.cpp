@@ -652,6 +652,14 @@ bool is_board_empty(GameState& state)
     return true;
 }
 
+bool is_board_empty(BitBoard& board)
+{
+    for (int r = 0; r < Constants::BOARD_ROW; r++) {
+        if (board.rows[r] != 0) return false;
+    }
+    return true;
+}
+
 bool BitBoard::is_filled(int col, int row) const {
     if (col < 0 || col >= Constants::BOARD_COL || row < 0 || row >= Constants::BOARD_ROW) return false;
     return (rows[row] & (1 << col)) != 0;

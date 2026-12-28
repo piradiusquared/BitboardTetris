@@ -3,9 +3,6 @@
 #include "ai.h"
 #include "engine.h"
 
-#include <queue>
-#include <list>
-#include <iostream>
 #include <bit>
 #include <cmath>
 #include <algorithm>
@@ -154,72 +151,6 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
     return legalMoves;
 }
 
-float evaluate_move(const GameState& afterLock, int linesCleared, int garbageClearedNow) {
-    int colHeights[Constants::BOARD_COL] = {0};
-    uint16_t covered = 0;
-    int holes = 0;
-
-    for (int r = 0; r < Constants::BOARD_ROW; r++) {
-        uint16_t row = afterLock.board.rows[r] & Constants::ROW_MASK;
-        if (row == 0 && covered == 0) continue;
-
-        uint16_t newTops = row & ~covered;
-        if (newTops) {
-            for (int c = 0; c < Constants::BOARD_COL; c++) {
-                if (newTops & (1 << c)) {
-                    colHeights[c] = Constants::BOARD_ROW - r;
-                }
-            }
-        }
-
-        holes += std::__popcount<uint16_t>(covered & ~row);
-        covered |= row;
-    }
-
-    int aggHeight = 0;
-    int maxHeight = 0;
-    int bumpiness = 0;
-
-    for (int c = 0; c < Constants::BOARD_COL; c++) {
-        aggHeight += colHeights[c];
-        maxHeight = std::max(maxHeight, colHeights[c]);
-        if (c < Constants::BOARD_COL - 1) { // Columns 0..8 only
-            bumpiness += std::abs(colHeights[c] - colHeights[c + 1]);
-        }
-    }
-
-    float score = 0.0f;
-    score -= 0.51f * aggHeight;
-    score -= 0.18f * bumpiness;
-    score -= 7.50f * holes;
-
-    // Well bonus OUTSIDE the loop!
-    int wellDepth = std::max(0, colHeights[8] - colHeights[9]);
-    score += 1.5f * std::min(wellDepth, 4);
-
-    // Optional: Small bonus for saving an I-piece in Hold
-    if (afterLock.holdPiece == PIECE_I) {
-        score += 1.5f;
-    }
-
-    if (linesCleared == 4) {
-        score += 8.00f;
-        if (afterLock.attackState.b2bChain >= 1) { // Extends active B2B chain
-            score += 4.00f;
-        }
-    } else if (linesCleared > 0 && garbageClearedNow == 0 && maxHeight <= 12) {
-        // Penalize wasting Singles/Doubles/Triples when safe and not clearing garbage
-        score -= 4.0f;
-    }
-
-    if (maxHeight > 16) {
-        score -= 2.0f * (maxHeight - 16) * (maxHeight - 16);
-    }
-
-    return score;
-}
-
-
 float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int extraRows = 0) {
     int colHeights[Constants::BOARD_COL] = {0};
     int blocksInCol[Constants::BOARD_COL] = {0};
@@ -323,146 +254,123 @@ float step_reward(int linesCleared, int prevB2B, int garbageClearedNow, int maxH
     return reward;
 }
 
-BotDecision beamSearch(const GameState& state, int beamWidth = 25, int depth = 2) {
-    PieceType queue[8]; // copy next queue
-    int queueLen = std::min<int>(5, (int)state.bag.size());
-    for (int i = 0; i < queueLen; i++) {
-        queue[i] = state.bag[i];
+static SearchContext build_search_context(const GameState& state) {
+    SearchContext ctx;
+    ctx.queueLen = std::min<int>(5, (int)state.bag.size());
+    for (int i = 0; i < ctx.queueLen; i++) {
+        ctx.queue[i] = state.bag[i];
     }
 
-    BeamNode root;
-    root.sim.board = state.board;
-    root.sim.currentPiece = state.currentPiece;
-    root.sim.holdPiece = state.holdPiece;
-    root.sim.attackState = state.attackState;
-    root.sim.garbageCleared = state.garbageCleared;
-    root.sim.bagIdx = 0;
-
-    std::vector<BeamNode> beam = { root };
-    bool hasRootMoves = false;
-
-    int totalIncoming = 0;
-    int readyGarbage = 0;
     bool hitDelay = false;
     for (const auto& p : state.incGarbage) {
-        totalIncoming += p.lines;
+        ctx.totalIncoming += p.lines;
         if (!hitDelay && p.delayTimer <= 0.0f) {
-            readyGarbage += p.lines;
+            ctx.readyGarbage += p.lines;
         } else {
             hitDelay = true;
         }
     }
-    readyGarbage = std::min(readyGarbage, 8);
+    ctx.readyGarbage = std::min(ctx.readyGarbage, 8);
+    return ctx;
+}
+
+static bool try_sim_hold(SearchState& s, const SearchContext& ctx) {
+    if (s.holdPiece == PIECE_N) {
+        if (s.bagIdx >= ctx.queueLen) return false;
+        s.holdPiece = s.currentPiece;
+        s.currentPiece = ctx.queue[s.bagIdx++];
+    } else {
+        std::swap(s.currentPiece, s.holdPiece);
+    }
+    return true;
+}
+
+static void prune_beam(std::vector<BeamNode>& nextBeam, int beamWidth) {
+    auto cmp = [](const BeamNode& a, const BeamNode& b) {
+        return a.totalScore > b.totalScore;
+    };
+    if ((int)nextBeam.size() > beamWidth) {
+        std::partial_sort(nextBeam.begin(), nextBeam.begin() + beamWidth, nextBeam.end(), cmp);
+        nextBeam.resize(beamWidth);
+    } else {
+        std::sort(nextBeam.begin(), nextBeam.end(), cmp);
+    }
+}
+
+static void expand_branch(
+    const BeamNode& parent,
+    const SearchState& branchBase,
+    bool usedHoldHere,
+    int depthIdx,
+    const SearchContext& ctx,
+    std::vector<BeamNode>& nextBeam
+) {
+    if (branchBase.currentPiece == PIECE_N) return;
+
+    std::vector<Movement> moves = moveSearch(branchBase.board, branchBase.currentPiece);
+    for (const Movement& m : moves) {
+        BeamNode child;
+        child.sim = branchBase;
+
+        int prevGarbage = child.sim.garbageCleared;
+        int prevB2B = child.sim.attackState.b2bChain;
+
+        lock_piece_overload(child.sim.board, branchBase.currentPiece, m.r, m.x, m.y);
+        int cleared = clear_lines_overload(child.sim.board, child.sim.garbageCleared);
+
+        SpinResult noSpin;
+        calculate_attack_overload(child.sim.attackState, cleared, noSpin, is_board_empty(child.sim.board));
+
+        child.sim.currentPiece = (child.sim.bagIdx < ctx.queueLen) ? ctx.queue[child.sim.bagIdx++] : PIECE_N;
+
+        int maxH = 0, holes = 0;
+        int extraRows = (depthIdx == 0 && cleared == 0) ? ctx.readyGarbage : 0;
+        int activeIncoming = (depthIdx == 0) ? ctx.totalIncoming : 0;
+
+        float bScore = evaluate_board(child.sim, maxH, holes, extraRows);
+        float reward = step_reward(cleared, prevB2B, child.sim.garbageCleared - prevGarbage, maxH, holes, activeIncoming);
+
+        if ((maxH + extraRows) > 20 && cleared == 0) reward -= 1000.0f;
+
+        child.accRewards = parent.accRewards + reward;
+        child.totalScore = child.accRewards + bScore;
+        child.firstMove = (depthIdx == 0) ? m : parent.firstMove;
+        child.firstUsedHold = (depthIdx == 0) ? usedHoldHere : parent.firstUsedHold;
+
+        nextBeam.push_back(child);
+    }
+}
+
+BotDecision beamSearch(const GameState& state, int beamWidth, int depth) {
+    SearchContext ctx = build_search_context(state);
+
+    BeamNode root;
+    root.sim = { state.board, state.currentPiece, state.holdPiece, state.attackState, state.garbageCleared, 0 };
+
+    std::vector<BeamNode> beam = { root };
+    bool hasRootMoves = false;
 
     for (int d = 0; d <= depth; d++) {
         std::vector<BeamNode> nextBeam;
         nextBeam.reserve(beam.size() * 40);
 
-        auto expandBranch = [&](const BeamNode& parent, const SearchState& branchBase, bool usedHoldHere) {
-            if (branchBase.currentPiece == PIECE_N) return;
-
-            std::vector<Movement> moves = moveSearch(branchBase.board, branchBase.currentPiece);
-            for (const Movement& m : moves) {
-                BeamNode child;
-                child.sim = branchBase;
-
-                int prevGarbage = child.sim.garbageCleared;
-                int prevB2B = child.sim.attackState.b2bChain;
-
-                lock_piece_overload(child.sim.board, branchBase.currentPiece, m.r, m.x, m.y);
-                int cleared = clear_lines_overload(child.sim.board, child.sim.garbageCleared);
-
-                // Update AttackState (so B2B & combo carry across search depths)
-                SpinResult noSpin;
-                bool allClear = true;
-                for (int r = 0; r < Constants::BOARD_ROW; r++) {
-                    if (child.sim.board.rows[r] != 0) {
-                        allClear = false;
-                        break;
-                    }
-                }
-                calculate_attack_overload(child.sim.attackState, cleared, noSpin, allClear);
-
-                // Advance to next piece in queue
-                child.sim.currentPiece = (child.sim.bagIdx < queueLen) ? queue[child.sim.bagIdx++] : PIECE_N;
-
-                int maxH = 0;
-                int holes = 0;
-
-                int extraRows = (d == 0 && cleared == 0) ? readyGarbage : 0;
-                int activeIncoming = (d == 0) ? totalIncoming : 0;
-
-                float bScore = evaluate_board(child.sim, maxH, holes, extraRows);
-                float reward = step_reward(cleared, prevB2B, child.sim.garbageCleared - prevGarbage, maxH, holes, activeIncoming);
-
-                // Soft penalty if stacked into Lock-Out territory (rows 0..19) with 0 clears
-                if ((maxH + extraRows) > 20 && cleared == 0) {
-                    reward -= 1000.0f;
-                }
-
-                child.accRewards = parent.accRewards + reward;
-                child.totalScore = child.accRewards + bScore;
-
-                if (d == 0) {
-                    child.firstMove = m;
-                    child.firstUsedHold = usedHoldHere;
-                } else {
-                    child.firstMove = parent.firstMove;
-                    child.firstUsedHold = parent.firstUsedHold;
-                }
-
-                nextBeam.push_back(child);
-            }
-        };
-
         for (const BeamNode& parent : beam) {
-            // 1. Normal placement
-            expandBranch(parent, parent.sim, false);
+            expand_branch(parent, parent.sim, false, d, ctx, nextBeam);
 
-            // 2. Hold placement
             bool allowHold = (d == 0) ? state.canHold : true;
-            if (allowHold) {
-                SearchState holdSim = parent.sim;
-                if (holdSim.holdPiece == PIECE_N) {
-                    if (holdSim.bagIdx < queueLen) {
-                        holdSim.holdPiece = holdSim.currentPiece;
-                        holdSim.currentPiece = queue[holdSim.bagIdx++];
-                    } else {
-                        continue;
-                    }
-                } else {
-                    std::swap(holdSim.currentPiece, holdSim.holdPiece);
-                }
-
-                // Skip expanding Hold if it gave the exact same piece type
-                if (holdSim.currentPiece != parent.sim.currentPiece) {
-                    expandBranch(parent, holdSim, true);
-                }
+            SearchState holdSim = parent.sim;
+            if (allowHold && try_sim_hold(holdSim, ctx) && holdSim.currentPiece != parent.sim.currentPiece) {
+                expand_branch(parent, holdSim, true, d, ctx, nextBeam);
             }
         }
 
-        if (nextBeam.empty()) break; // Keeps previous surviving beam if depth d topped out
+        if (nextBeam.empty()) break;
         if (d == 0) hasRootMoves = true;
 
-        // Keep only the top beamWidth branches
-        if ((int)nextBeam.size() > beamWidth) {
-            std::partial_sort(nextBeam.begin(), nextBeam.begin() + beamWidth, nextBeam.end(),
-                [](const BeamNode& a, const BeamNode& b) {
-                    return a.totalScore > b.totalScore;
-                });
-            nextBeam.resize(beamWidth);
-        } else {
-            std::sort(nextBeam.begin(), nextBeam.end(),
-                [](const BeamNode& a, const BeamNode& b) {
-                    return a.totalScore > b.totalScore;
-                });
-        }
-
+        prune_beam(nextBeam, beamWidth);
         beam = std::move(nextBeam);
     }
 
-    if (!hasRootMoves || beam.empty()) {
-        return { {}, false, false };
-    }
+    if (!hasRootMoves || beam.empty()) return { {}, false, false };
     return { beam[0].firstMove, beam[0].firstUsedHold, true };
 }
