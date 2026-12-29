@@ -9,12 +9,15 @@
 #include <stdlib.h> // srand
 #include <time.h> // time
 #include <vector>
+#include <iostream>
+#include <filesystem>
 
 #include "raylib.h"
 #include "constants.h"
 #include "engine.h"
 #include "ui.h"
 #include "ai.h"
+#include "replay.h"
 
 using namespace std;
 using namespace Constants;
@@ -82,10 +85,43 @@ void commit_placement(GameState& state, GameState& opponentState,
 }
 
 // Executes 1 move for either P1 (in Bot vs Bot) or P2
+// void run_bot_turn(
+//     GameState& self,
+//     GameState& opp,
+//     uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
+//     int beamWidth,
+//     int depth
+// ) {
+//     BotDecision dec = beamSearch(self, beamWidth, depth);
+//     if (!dec.found) {
+//         self.isGameOver = true;
+//         return;
+//     }
+
+//     if (dec.useHold) {
+//         if (self.holdPiece == PieceType::PIECE_N) {
+//             self.holdPiece = self.currentPiece;
+//             self.currentPiece = self.bag.front();
+//             self.bag.pop_front();
+//         } else {
+//             std::swap(self.currentPiece, self.holdPiece);
+//         }
+//         self.canHold = false;
+//     }
+
+//     self.pieceX = dec.move.x;
+//     self.pieceY = dec.move.y;
+//     self.rotation = dec.move.r;
+
+//     commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
+// }
+
 void run_bot_turn(
     GameState& self,
     GameState& opp,
     uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
+    PlayerReplayLog& log,
+    int frameCounter,
     int beamWidth,
     int depth
 ) {
@@ -106,10 +142,15 @@ void run_bot_turn(
         self.canHold = false;
     }
 
+    // 1. Find & record the exact key sequence BEFORE locking onto self.board!
+    std::vector<std::string> keys = find_input_path(self.board, self.currentPiece, dec.move);
+    int safeStartFrame = std::max(frameCounter, log.lastFrame + 1);
+    log.record_turn(safeStartFrame, dec.useHold, keys);
+
+    // 2. Snap & commit on our own engine as usual
     self.pieceX = dec.move.x;
     self.pieceY = dec.move.y;
     self.rotation = dec.move.r;
-
     commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
 }
 
@@ -218,7 +259,7 @@ int main()
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
-    uint64_t seed = rand();
+    uint64_t seed = 1 + (rand() % (INT32_MAX - 1));
 
     GameState p1 = init_state(seed);
     GameState p2 = init_state(seed);
@@ -237,6 +278,10 @@ int main()
     float p1BotTimer = 0.0f;
     float p2BotTimer = -0.5f / botPPS;
 
+    int frameCounter = 0;
+    PlayerReplayLog p1Log;
+    PlayerReplayLog p2Log;
+
     bool isPaused = false;
 
     while (!WindowShouldClose()) {
@@ -251,7 +296,7 @@ int main()
         if (IsKeyPressed(KEY_RIGHT_BRACKET)) botPPS = std::min(15.0f, botPPS + 0.5f);
 
         if (IsKeyPressed(KEY_R)) {
-            seed = rand();
+            seed = 1 + (rand() % (INT32_MAX - 1));
             reset_state(p1, seed);
             reset_state(p2, seed);
             // Wipe both p1Colours & p2Colours to EMPTY_COLOR_ID (7)...
@@ -262,6 +307,17 @@ int main()
 
             sync_color_board_from_bitboard(p1.board, p1Colours);
             sync_color_board_from_bitboard(p2.board, p2Colours);
+
+            frameCounter = 0;
+            p1Log.clear();
+            p2Log.clear();
+        }
+
+        if (IsKeyPressed(KEY_P)) {
+            std::cout << "Working dir: " << std::filesystem::current_path() << "\n";
+            if (save_ttrm_from_template("ttrm.txt", "bot_vs_bot.ttrm", seed, p1Log, p2Log, !p1.isGameOver)) {
+                printf("Saved bot_vs_bot.ttrm!\n");
+            }
         }
 
         bool matchOver = p1.isGameOver || p2.isGameOver;
@@ -273,6 +329,8 @@ int main()
             p1.matchTime += dt;
             p2.matchTime += dt;
 
+            frameCounter++;
+
             update_garbage_timers(p1, dt);
             update_garbage_timers(p2, dt);
 
@@ -280,15 +338,15 @@ int main()
                 p2BotTimer += dt;
                 if (p2BotTimer >= botInterval) {
                     p2BotTimer -= botInterval;
-                    run_bot_turn(p2, p1, p2Colours, 50, 4);
+                    run_bot_turn(p2, p1, p2Colours, p2Log, frameCounter, 50, 4);
                 }
             }
 
-            if (p1IsBot) {
+            if (p1IsBot && !p2.isGameOver) {
                 p1BotTimer += dt;
                 if (p1BotTimer >= botInterval) {
                     p1BotTimer -= botInterval;
-                    run_bot_turn(p1, p2, p1Colours, 50, 4);
+                    run_bot_turn(p1, p2, p1Colours, p1Log, frameCounter, 50, 4);
                 }
             } else { // human keys
                 bool leftPress = IsKeyPressed(KEY_LEFT);
@@ -442,64 +500,18 @@ int main()
             int subW = MeasureText("Press R to Restart", 20);
             DrawText("Press R to Restart", (screenWidth - subW) / 2, screenHeight / 2 + 80, 20, LIGHTGRAY);
         }
-
-        // int p1BoardRight = MARGIN_LEFT + (BOARD_COL * CELL_SIZE);
-        // int p2BoardRight = 760 + (BOARD_COL * CELL_SIZE);
-
-        // draw_hold_box(state.holdPiece, MARGIN_LEFT, MARGIN_TOP, PIECE_COLORS, state.canHold);
-        // draw_next_box(state.bag, p1BoardRight, MARGIN_TOP, PIECE_COLORS);
-        // draw_garbage_meter(state.incGarbage, MARGIN_LEFT, MARGIN_TOP);
     
-        // // outline and placed blocks
-        // for (int row = 2; row < BOARD_ROW; row++) {
-        //     for (int col = 0; col < BOARD_COL; col++) {
-        //         int px = col_to_px(col);
-        //         int py = row_to_py(row);
+        if (isPaused) {
+            DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
 
-        //         uint8_t color_id = colourBoard[row][col];
+            const char* title = "PAUSED";
+            int titleWidth = MeasureText(title, 40);
+            DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
 
-        //         if (color_id >= 0) {
-        //             // draw placed blocks
-        //             DrawRectangle(px + 1, py + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[color_id]);
-        //         } else {
-        //             // otherwise draw the outline
-        //             DrawRectangleLines(px, py, CELL_SIZE, CELL_SIZE, GetColor(0x1F1F1FFF));
-        //         }
-        //     }
-        // }
-
-        // DrawRectangleLinesEx(
-        //     Rectangle{ (float)MARGIN_LEFT, (float)MARGIN_TOP, (float)(BOARD_COL * CELL_SIZE), (float)(20 * CELL_SIZE) },
-        //     2.0f, WHITE
-        // );
-
-        // draw_ghost_piece(state);
-
-        // display_stats(state, opponentState);
-    
-        // if (isPaused) {
-        //     DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
-
-        //     const char* title = "PAUSED";
-        //     int titleWidth = MeasureText(title, 40);
-        //     DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
-
-        //     const char* hint = "Press ESC to Resume";
-        //     int hintWidth = MeasureText(hint, 18);
-        //     DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
-        // }
-
-        // if (state.isGameOver) {
-        //     DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.75f));
-
-        //     const char* title = "GAME OVER";
-        //     int titleWidth = MeasureText(title, 40);
-        //     DrawText(title, (screenWidth - titleWidth) / 2, (screenHeight / 2) - 30, 40, WHITE);
-
-        //     const char* hint = "Press R to Restart";
-        //     int hintWidth = MeasureText(hint, 18);
-        //     DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
-        // }
+            const char* hint = "Press ESC to Resume";
+            int hintWidth = MeasureText(hint, 18);
+            DrawText(hint, (screenWidth - hintWidth) / 2, (screenHeight / 2) + 20, 18, LIGHTGRAY);
+        }
 
         EndDrawing();
     }
