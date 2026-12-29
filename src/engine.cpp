@@ -564,7 +564,7 @@ ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentSt
         // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
         int currentCap = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
 
-        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, false);
+        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, true);
         for (const auto& line : tankedLines) {
             res.tanked += push_garbage_lines(state, 1, line.column);
             if (state.isGameOver) break;
