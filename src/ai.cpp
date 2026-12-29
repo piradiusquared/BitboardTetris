@@ -395,9 +395,12 @@ static void expand_branch(
         int prevB2B = child.sim.attackState.b2bChain;
 
         lock_piece_overload(child.sim.board, branchBase.currentPiece, m.r, m.x, m.y);
+
         int cleared = clear_lines_overload(child.sim.board, child.sim.garbageCleared);
 
-        int attack = calculate_attack_overload(child.sim.attackState, cleared, m.spin, is_board_empty(child.sim.board));
+        bool clearedGarbage = (child.sim.garbageCleared - prevGarbage) > 0;
+
+        int attack = calculate_attack_overload(child.sim.attackState, cleared, m.spin, is_board_empty(child.sim.board), clearedGarbage);
 
         // Strip Surge payout so the bot never intentionally breaks B2B to cash out Surge
         bool b2bKeeper = (cleared == 4) || m.spin.isSpin;

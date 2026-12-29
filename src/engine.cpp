@@ -382,7 +382,7 @@ SpinResult check_allspin(const GameState& state, int dropY)
     return res;
 }
 
-int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear)
+int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear, bool clearedGarbage)
 {
     if (linesCleared == 0) {
         // only breaks combo
@@ -435,6 +435,12 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
         totalAttack = (int)floor(base * multiplier);
     }
 
+    bool isQuadOrSpin = (linesCleared == 4) || spinResult.isSpin;
+
+    if (clearedGarbage && isQuadOrSpin) {
+        totalAttack += 1;
+    }
+
     // Add Surge & Perfect Clear Bonus
     totalAttack += surgeBonus;
     if (isAllClear) {
@@ -444,7 +450,7 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
     return totalAttack;    
 }
 
-int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear)
+int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear, bool clearedGarbage) // add cleared garbage later
 {
     if (linesCleared == 0) {
         // only breaks combo
@@ -497,6 +503,12 @@ int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinRe
         totalAttack = (int)floor(base * multiplier);
     }
 
+    bool isQuadOrSpin = (linesCleared == 4) || spinResult.isSpin;
+
+    if (clearedGarbage && isQuadOrSpin) {
+        totalAttack += 1;
+    }
+
     // Add Surge & Perfect Clear Bonus
     totalAttack += surgeBonus;
     if (isAllClear) {
@@ -532,55 +544,109 @@ int push_garbage_lines(GameState& state, int count, int hole_col)
 }
 
 
-int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
-{
+ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent) {
+    ResolveResult res;
+
     if (linesCleared > 0) {
-        // Cancel our own incoming garbage first (FIFO)
-        while (attackSent > 0 && !state.incGarbage.empty()) {
+        // Season 2 Opener Phase: first 14 placed pieces cancel at 2x power!
+        bool inOpenerPhase = (state.piecesPlaced <= 14);
+        int cancelRemaining = inOpenerPhase ? (attackSent * 2) : attackSent;
+        int cancelledTotal = 0;
+
+        while (cancelRemaining > 0 && !state.incGarbage.empty()) {
             GarbagePacket& front = state.incGarbage.front();
-            if (attackSent >= front.lines) {
-                attackSent -= front.lines;
+            if (cancelRemaining >= front.lines) {
+                cancelRemaining -= front.lines;
+                cancelledTotal += front.lines;
                 state.incGarbage.pop_front();
             } else {
-                front.lines -= attackSent;
-                attackSent = 0;
+                front.lines -= cancelRemaining;
+                cancelledTotal += cancelRemaining;
+                cancelRemaining = 0;
             }
         }
 
-        // Send leftover lines to opponent as ONE clean packet (shared hole_col)
-        if (attackSent > 0) {
-            int hole = rand() % Constants::BOARD_COL;
-            opponentState.incGarbage.push_back({ attackSent, hole, 0.5f });
+        // Subtract only the actual attack spent cancelling (ceil(cancelled / 2) in opener phase)
+        int attackUsed = inOpenerPhase ? ((cancelledTotal + 1) / 2) : cancelledTotal;
+        int leftover = std::max(0, attackSent - attackUsed);
+
+        if (leftover > 0) {
+            int hole = pick_garbage_column(opponentState);
+            opponentState.incGarbage.push_back({ leftover, hole, 0.5f });
+            res.sent = leftover;
         }
-        return 0;
+        return res;
     } else {
-        // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
-        int capRemaining = 8;
-        int totalTanked = 0;
+        // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
+        int capRemaining = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
 
         while (capRemaining > 0 && !state.incGarbage.empty()) {
             GarbagePacket& front = state.incGarbage.front();
-
-            // Stop if the front packet is still traveling in the buffer
             if (front.delayTimer > 0.0f) break;
 
             int linesToTank = std::min(front.lines, capRemaining);
             int pushed = push_garbage_lines(state, linesToTank, front.hole_col);
-            
-            totalTanked += pushed;
+
+            res.tanked += pushed;
             if (state.isGameOver) break;
 
             front.lines -= pushed;
             capRemaining -= pushed;
-
-            if (front.lines == 0) {
-                state.incGarbage.pop_front();
-            }
+            if (front.lines == 0) state.incGarbage.pop_front();
         }
-
-        return totalTanked;
+        return res;
     }
 }
+
+// int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
+// {
+//     if (linesCleared > 0) {
+//         // Cancel our own incoming garbage first (FIFO)
+//         while (attackSent > 0 && !state.incGarbage.empty()) {
+//             GarbagePacket& front = state.incGarbage.front();
+//             if (attackSent >= front.lines) {
+//                 attackSent -= front.lines;
+//                 state.incGarbage.pop_front();
+//             } else {
+//                 front.lines -= attackSent;
+//                 attackSent = 0;
+//             }
+//         }
+
+//         // Send leftover lines to opponent as ONE clean packet (shared hole_col)
+//         if (attackSent > 0) {
+//             int hole = rand() % Constants::BOARD_COL;
+//             opponentState.incGarbage.push_back({ attackSent, hole, 0.5f });
+//         }
+//         return 0;
+//     } else {
+//         // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
+//         int capRemaining = 8;
+//         int totalTanked = 0;
+
+//         while (capRemaining > 0 && !state.incGarbage.empty()) {
+//             GarbagePacket& front = state.incGarbage.front();
+
+//             // Stop if the front packet is still traveling in the buffer
+//             if (front.delayTimer > 0.0f) break;
+
+//             int linesToTank = std::min(front.lines, capRemaining);
+//             int pushed = push_garbage_lines(state, linesToTank, front.hole_col);
+            
+//             totalTanked += pushed;
+//             if (state.isGameOver) break;
+
+//             front.lines -= pushed;
+//             capRemaining -= pushed;
+
+//             if (front.lines == 0) {
+//                 state.incGarbage.pop_front();
+//             }
+//         }
+
+//         return totalTanked;
+//     }
+// }
 
 void update_garbage_timers(GameState& state, float dt)
 {
@@ -894,4 +960,20 @@ void fill_bag_tetrio( GameState& state) {
     for (int i = 0; i < 7; i++) {
         state.bag.push_back(pieces[i]);
     }
+}
+
+
+int pick_garbage_column(GameState& receiver) {
+    if (receiver.lastGarbageCol < 0) {
+        receiver.lastGarbageCol = (int)(receiver.garbageRng.next_float() * Constants::BOARD_COL);
+        return receiver.lastGarbageCol;
+    }
+
+    // Pick uniformly from the other 9 columns (0..8, shifting past lastGarbageCol)
+    int col = (int)(receiver.garbageRng.next_float() * (Constants::BOARD_COL - 1));
+    if (col >= receiver.lastGarbageCol) {
+        col++;
+    }
+    receiver.lastGarbageCol = col;
+    return col;
 }

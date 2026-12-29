@@ -43,45 +43,50 @@ void sync_color_board_from_bitboard(
     }
 }
 
-void commit_placement(GameState& state, GameState& opponentState,
-    uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL], 
-    int dropY, SpinResult spin)
-{
+int commit_placement(
+    GameState& state,
+    GameState& opponentState,
+    uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
+    int dropY,
+    SpinResult spin
+) {
     bool aboveClutchY = is_completely_above_visible(state, dropY);
+
     ui_lock_piece(state, colourBoard, dropY);
     lock_piece(state);
-
     state.canHold = true;
-    ui_clear_lines(state, colourBoard);
-    int cleared = clear_lines(state);
-    bool allclear = is_board_empty(state);
 
-    if (aboveClutchY) {
-        if (cleared == 0) {
-            state.isGameOver = true;
-        } else {
-            printf("clutch\n");
-            // clutch alert
-        }
+    ui_clear_lines(state, colourBoard);
+    int prevGarbage = state.garbageCleared;
+    int cleared = clear_lines(state);
+    bool clearedGarbage = (state.garbageCleared - prevGarbage) > 0;
+    bool allClear = is_board_empty(state.board);
+
+    if (aboveClutchY && cleared == 0) {
+        state.isGameOver = true;
     }
 
-    int attack = calculate_attack(state, cleared, spin, allclear);
+    int attack = calculate_attack(state, cleared, spin, allClear, clearedGarbage);
     state.totalAttack += attack;
-    int totalTanked = resolve_garbage_and_attack(state, opponentState, cleared, attack);
-    ui_push_garbage(state, colourBoard, totalTanked);
+
+    ResolveResult res = resolve_garbage_and_attack(state, opponentState, cleared, attack);
+    ui_push_garbage(state, colourBoard, res.tanked);
 
     if (state.bag.size() <= 7) {
-        fill_bag_tetrio(state);
+        fillBag(state);
     }
     state.currentPiece = state.bag.front();
     state.bag.pop_front();
     state.pieceX = 3;
     state.pieceY = 18;
     state.rotation = 0;
-    if (is_colliding(state)) {
+    state.lastMoveRotate = false;
+
+    if (is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX, state.pieceY)) {
         state.isGameOver = true;
     }
-    state.lastMoveRotate = false;
+
+    return res.sent;
 }
 
 // Executes 1 move for either P1 (in Bot vs Bot) or P2
@@ -120,7 +125,9 @@ void run_bot_turn(
     GameState& self,
     GameState& opp,
     uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
-    PlayerReplayLog& log,
+    PlayerReplayLog& selfLog,
+    PlayerReplayLog& oppLog,
+    int senderGameId, // Pass 3726 for p1, 3725 for p2 (matching ttrm.txt!)
     int frameCounter,
     int beamWidth,
     int depth
@@ -142,16 +149,20 @@ void run_bot_turn(
         self.canHold = false;
     }
 
-    // 1. Find & record the exact key sequence BEFORE locking onto self.board!
     std::vector<std::string> keys = find_input_path(self.board, self.currentPiece, dec.move);
-    int safeStartFrame = std::max(frameCounter, log.lastFrame + 1);
-    log.record_turn(safeStartFrame, dec.useHold, keys);
+    int safeStartFrame = std::max(frameCounter, selfLog.lastFrame + 1);
+    selfLog.record_turn(safeStartFrame, dec.useHold, keys);
 
-    // 2. Snap & commit on our own engine as usual
     self.pieceX = dec.move.x;
     self.pieceY = dec.move.y;
     self.rotation = dec.move.r;
-    commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
+
+    int sent = commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
+    if (sent > 0) {
+        // Use (selfLog.lastFrame - 1) so sendFrame matches the exact hardDrop frame!
+        int sendFrame = std::max(0, selfLog.lastFrame - 1);
+        oppLog.record_incoming_garbage(sendFrame, senderGameId, sent, selfLog.nextSentCid++);
+    }
 }
 
 // Draws Hold, Garbage Meter, 10x20 Grid, Active/Ghost Piece, Next Queue, and Stats for ANY boardLeft
@@ -243,6 +254,8 @@ float arrTimer = 0.0f;
 float gravTimer = 0.0f;
 
 //testing 
+
+
 int main()
 {
     srand(time(NULL)); // random bag seeding
@@ -338,7 +351,7 @@ int main()
                 p2BotTimer += dt;
                 if (p2BotTimer >= botInterval) {
                     p2BotTimer -= botInterval;
-                    run_bot_turn(p2, p1, p2Colours, p2Log, frameCounter, 50, 4);
+                    run_bot_turn(p2, p1, p2Colours, p2Log, p1Log, 3725, frameCounter, 50, 4);
                 }
             }
 
@@ -346,7 +359,7 @@ int main()
                 p1BotTimer += dt;
                 if (p1BotTimer >= botInterval) {
                     p1BotTimer -= botInterval;
-                    run_bot_turn(p1, p2, p1Colours, p1Log, frameCounter, 50, 4);
+                    run_bot_turn(p1, p2, p1Colours, p1Log, p2Log, 3726, frameCounter, 50, 4);
                 }
             } else { // human keys
                 bool leftPress = IsKeyPressed(KEY_LEFT);

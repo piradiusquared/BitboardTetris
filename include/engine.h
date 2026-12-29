@@ -66,6 +66,9 @@ struct GameState {
     AttackState attackState = {0};
     std::deque<GarbagePacket> incGarbage;
 
+    TetrioRNG garbageRng;
+    int lastGarbageCol = -1;
+
     int piecesPlaced = 0;
     int totalAttack = 0;
     int garbageCleared = 0;
@@ -73,6 +76,11 @@ struct GameState {
     bool isGameOver = false;
     float matchTime = 0.0f;
 
+};
+
+struct ResolveResult {
+    int tanked = 0;
+    int sent = 0;
 };
 
 void fill_bag_tetrio(GameState& state);
@@ -96,11 +104,14 @@ bool is_board_empty(BitBoard& board);
 SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);
 
-int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear);
+int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, bool isAllClear, bool clearedGarbage);
 int push_garbage_lines(GameState& state, int count, int hole_col);
 
-int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
+ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent);
 void update_garbage_timers(GameState& state, float dt);
+
+int pick_garbage_column(GameState& receiver);
+
 
 bool is_completely_above_visible(GameState& state, int dropY);
 
@@ -126,4 +137,4 @@ SpinResult check_allspin_overload(const BitBoard& board, PieceType currentPiece,
 
 void lock_piece_overload(BitBoard& board, PieceType piece, int rot, int x, int y);
 int clear_lines_overload(BitBoard& board, int& garbageCleared);
-int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear);
+int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinResult spinResult, bool isAllClear, bool clearedGarbage);

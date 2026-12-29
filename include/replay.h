@@ -10,13 +10,34 @@ struct ReplayEvent {
     double subframe = 0.0;
 };
 
+struct ReplayIgeEvent {
+    int frame;              // Top-level confirmation frame
+    int id;                 // Sequential per player (starts at 2)
+    int arrivalFrame;       // data.frame
+    std::string igeType;    // "interaction" or "interaction_confirm"
+    int amt;                // Garbage lines sent
+    int senderGameId;       // 3726 (p1) or 3725 (p2)
+    int sentFrame;          // data.data.frame (frame sender hardDropped)
+    int cid;                // Sequential attack ID from sender
+    int iid;                // Sequential interaction ID
+    int ackiid;             // Last confirmed iid on receiver
+};
+
 struct PlayerReplayLog {
     std::vector<ReplayEvent> events;
+    std::vector<ReplayIgeEvent> iges;
     int lastFrame = 0;
+    int nextIgeId = 2;
+    int nextSentCid = 1;
+    int lastAckIid = 0;
 
     void clear() {
         events.clear();
+        iges.clear();
         lastFrame = 0;
+        nextIgeId = 2;
+        nextSentCid = 1;
+        lastAckIid = 0;
     }
 
     // Record a bot turn cleanly (1 frame per key tap avoids subframe edge cases)
@@ -32,7 +53,18 @@ struct PlayerReplayLog {
             events.push_back({ f, "keyup",   k, 0.1 });
             f++;
         }
-        lastFrame = f;
+        lastFrame = f; // HardDrop happened on frame (lastFrame - 1)
+    }
+
+    void record_incoming_garbage(int sendFrame, int senderGameId, int amt, int cid) {
+        int arrivalFrame = sendFrame + 15;
+        int confirmFrame = sendFrame + 30; // Matches 0.5s (30 frames) travel delay
+        lastAckIid = cid;
+
+        iges.push_back({ confirmFrame, nextIgeId++, arrivalFrame, "interaction",
+                         amt, senderGameId, sendFrame, cid, cid, lastAckIid });
+        iges.push_back({ confirmFrame, nextIgeId++, arrivalFrame, "interaction_confirm",
+                         amt, senderGameId, sendFrame, cid, cid, lastAckIid });
     }
 };
 
