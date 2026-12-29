@@ -65,7 +65,7 @@ float evaluate_move(const GameState& afterLock, int linesCleared, int garbageCle
 
 std::vector<Movement> moveSearch(const BitBoard& board, PieceType piece);
 
-BotDecision beamSearch(const GameState& state, int beamWidth, int depth);
+BotDecision beamSearch(const GameState& state, int beamWidth, int depth, int currentFrame);
 
 struct PathNode {
     int x, y, r;

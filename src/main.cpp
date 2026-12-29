@@ -43,12 +43,13 @@ void sync_color_board_from_bitboard(
     }
 }
 
-int commit_placement(
+ResolveResult commit_placement(
     GameState& state,
     GameState& opponentState,
     uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
     int dropY,
-    SpinResult spin
+    SpinResult spin,
+    int currentFrame
 ) {
     bool aboveClutchY = is_completely_above_visible(state, dropY);
 
@@ -69,11 +70,11 @@ int commit_placement(
     int attack = calculate_attack(state, cleared, spin, allClear, clearedGarbage);
     state.totalAttack += attack;
 
-    ResolveResult res = resolve_garbage_and_attack(state, opponentState, cleared, attack);
+    ResolveResult res = resolve_garbage_and_attack(state, opponentState, cleared, attack, currentFrame);
     ui_push_garbage(state, colourBoard, res.tanked);
 
     if (state.bag.size() <= 7) {
-        fillBag(state);
+        fill_bag_tetrio(state);
     }
     state.currentPiece = state.bag.front();
     state.bag.pop_front();
@@ -86,40 +87,8 @@ int commit_placement(
         state.isGameOver = true;
     }
 
-    return res.sent;
+    return res;
 }
-
-// Executes 1 move for either P1 (in Bot vs Bot) or P2
-// void run_bot_turn(
-//     GameState& self,
-//     GameState& opp,
-//     uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
-//     int beamWidth,
-//     int depth
-// ) {
-//     BotDecision dec = beamSearch(self, beamWidth, depth);
-//     if (!dec.found) {
-//         self.isGameOver = true;
-//         return;
-//     }
-
-//     if (dec.useHold) {
-//         if (self.holdPiece == PieceType::PIECE_N) {
-//             self.holdPiece = self.currentPiece;
-//             self.currentPiece = self.bag.front();
-//             self.bag.pop_front();
-//         } else {
-//             std::swap(self.currentPiece, self.holdPiece);
-//         }
-//         self.canHold = false;
-//     }
-
-//     self.pieceX = dec.move.x;
-//     self.pieceY = dec.move.y;
-//     self.rotation = dec.move.r;
-
-//     commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
-// }
 
 void run_bot_turn(
     GameState& self,
@@ -132,7 +101,7 @@ void run_bot_turn(
     int beamWidth,
     int depth
 ) {
-    BotDecision dec = beamSearch(self, beamWidth, depth);
+    BotDecision dec = beamSearch(self, beamWidth, depth, frameCounter);
     if (!dec.found) {
         self.isGameOver = true;
         return;
@@ -153,21 +122,31 @@ void run_bot_turn(
     int safeStartFrame = std::max(frameCounter, selfLog.lastFrame + 1);
     selfLog.record_turn(safeStartFrame, dec.useHold, keys);
 
+    printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
+        (senderGameId == 3726 ? 1 : 2), safeStartFrame,
+        (int)self.currentPiece, (int)dec.useHold,
+        dec.move.x, dec.move.y, dec.move.r,
+        (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
+    for (const auto& k : keys) printf(" %s", k.c_str());
+    printf("\n");
+
+
     self.pieceX = dec.move.x;
     self.pieceY = dec.move.y;
     self.rotation = dec.move.r;
 
-    int sent = commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin);
-    if (sent > 0) {
+    int sendFrame = std::max(0, selfLog.lastFrame - 1);
+    ResolveResult res = commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin, sendFrame);
+    if (res.sent > 0) {
         // Use (selfLog.lastFrame - 1) so sendFrame matches the exact hardDrop frame!
-        int sendFrame = std::max(0, selfLog.lastFrame - 1);
-        oppLog.record_incoming_garbage(sendFrame, senderGameId, sent, selfLog.nextSentCid++);
+        oppLog.record_incoming_garbage(sendFrame, self.gameId, res.sent, res.sentCid);
     }
 }
 
 // Draws Hold, Garbage Meter, 10x20 Grid, Active/Ghost Piece, Next Queue, and Stats for ANY boardLeft
 void draw_player_panel(
     const GameState& s,
+    int currentFrame,
     const uint8_t colourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
     int boardLeft,
     int boardTop,
@@ -178,7 +157,7 @@ void draw_player_panel(
 
     draw_hold_box(s.holdPiece, boardLeft, boardTop, colors, s.canHold);
     draw_next_box(s.bag, boardRight, boardTop, colors);
-    draw_garbage_meter(s.incGarbage, boardLeft, boardTop); // (Or pass s if yours takes GameState&)
+    draw_garbage_meter(s, currentFrame, boardLeft, boardTop); // (Or pass s if yours takes GameState&)
 
     // 1. Draw locked blocks (rows 18..39 so high stacks poke above ceiling) and visible grid (20..39)
     for (int row = 18; row < Constants::BOARD_ROW; row++) {
@@ -344,14 +323,11 @@ int main()
 
             frameCounter++;
 
-            update_garbage_timers(p1, dt);
-            update_garbage_timers(p2, dt);
-
             if (!p1.isGameOver) {
                 p2BotTimer += dt;
                 if (p2BotTimer >= botInterval) {
                     p2BotTimer -= botInterval;
-                    run_bot_turn(p2, p1, p2Colours, p2Log, p1Log, 3725, frameCounter, 50, 4);
+                    run_bot_turn(p2, p1, p2Colours, p2Log, p1Log, 3725, frameCounter, 20, 4);
                 }
             }
 
@@ -457,7 +433,7 @@ int main()
                     }
                     p1.pieceY = dropY;
 
-                    commit_placement(p1, p2, p1Colours, dropY, spin);
+                    commit_placement(p1, p2, p1Colours, dropY, spin, frameCounter);
                 }
 
                 if (IsKeyPressed(KEY_A)) {
@@ -482,11 +458,11 @@ int main()
                 // garbage testing
 
                 if (IsKeyPressed(KEY_G)) { // 4 line garbage
-                    p1.incGarbage.push_back({ 1, rand() % BOARD_COL, 0.25f });
+                    p1.garbageQueue.receive({ frameCounter + 10, 4, 1, 999, 0, true });
                 }
 
                 if (IsKeyPressed(KEY_H)) {
-                    p1.incGarbage.push_back({ 10, rand() % BOARD_COL, 0.5f });
+                    p1.garbageQueue.receive({ frameCounter + 10, 10, 1, 999, 0, true });
                 }
 
             }
@@ -498,8 +474,8 @@ int main()
         BeginDrawing();
         ClearBackground(GetColor(0x0C0C0CFF)); // background color (make constant)
 
-        draw_player_panel(p1, p1Colours, p1BoardLeft, MARGIN_TOP, p1IsBot ? "P1 (BOT)" : "P1 (HUMAN)", PIECE_COLORS);
-        draw_player_panel(p2, p2Colours, p2BoardLeft, MARGIN_TOP, "P2 (BOT)", PIECE_COLORS);
+        draw_player_panel(p1, frameCounter, p1Colours, p1BoardLeft, MARGIN_TOP, p1IsBot ? "P1 (BOT)" : "P1 (HUMAN)", PIECE_COLORS);
+        draw_player_panel(p2, frameCounter, p2Colours, p2BoardLeft, MARGIN_TOP, "P2 (BOT)", PIECE_COLORS);
 
         DrawLine(620, 40, 620, screenHeight - 40, GetColor(0x2A2A2AFF));
         DrawText(TextFormat("TAB: Toggle P1 Mode | [ / ]: Bot Speed (%.1f PPS) | R: Restart", botPPS),

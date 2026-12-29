@@ -240,23 +240,6 @@ float evaluate_board(const SearchState& s, int& outMaxHeight, int& outHoles, int
         bumpiness += bridgeDiff * bridgeDiff;
     }
 
-
-
-        // int bumpLimit = (messyHoles == 0 && colHeights[9] <= colHeights[8])
-        //     ? (Constants::BOARD_COL - 2)  // 0..7 (protects clean Col-9 well)
-        //     : (Constants::BOARD_COL - 1); // 0..8 (flattens all 10 cols when digging)
-
-        // for (int c = 0; c < Constants::BOARD_COL; c++) {
-        //     aggHeight += colHeights[c];
-        //     maxHeight = std::max(maxHeight, colHeights[c]);
-        //     holeDepth += blocksAboveHole[c];
-        //     if (c < bumpLimit) {
-        //         int diff = std::abs(colHeights[c] - colHeights[c + 1]);
-        //         bumpiness += diff * diff;
-        //     }
-        // }
-
-
     outMaxHeight = maxHeight;
     outHoles = messyHoles;
 
@@ -331,7 +314,7 @@ float step_reward(int linesCleared, int searchAttack, int prevB2B, bool isSpin, 
     return reward;
 }
 
-static SearchContext build_search_context(const GameState& state) {
+static SearchContext build_search_context(const GameState& state, int currentFrame) {
     SearchContext ctx;
     // Allow 6 so Turn-1 empty-Hold branches don't run dry at depth=5
     // (For strict 5-preview play, keep 5 here and pass depth = 4!)
@@ -341,12 +324,10 @@ static SearchContext build_search_context(const GameState& state) {
     }
 
     bool hitDelay = false;
-    for (const auto& p : state.incGarbage) {
-        ctx.totalIncoming += p.lines;
-        if (!hitDelay && p.delayTimer <= 0.0f) {
-            ctx.readyGarbage += p.lines;
-        } else {
-            hitDelay = true;
+    for (const auto& p : state.garbageQueue.queue) {
+        ctx.totalIncoming += p.amount;
+        if (p.frame + state.garbageQueue.options.garbageSpeed <= currentFrame) {
+            ctx.readyGarbage += p.amount;
         }
     }
     ctx.readyGarbage = std::min(ctx.readyGarbage, 8);
@@ -404,7 +385,7 @@ static void expand_branch(
 
         // Strip Surge payout so the bot never intentionally breaks B2B to cash out Surge
         bool b2bKeeper = (cleared == 4) || m.spin.isSpin;
-        int surgePaid = (!b2bKeeper && cleared > 0 && prevB2B >= 3) ? prevB2B : 0;
+        int surgePaid = (!b2bKeeper && cleared > 0 && prevB2B >= 4) ? (prevB2B - 1) : 0;
         int searchAttack = std::max(0, attack - surgePaid);
 
         child.sim.currentPiece = (child.sim.bagIdx < ctx.queueLen) ? ctx.queue[child.sim.bagIdx++] : PIECE_N;
@@ -428,8 +409,8 @@ static void expand_branch(
     }
 }
 
-BotDecision beamSearch(const GameState& state, int beamWidth, int depth) {
-    SearchContext ctx = build_search_context(state);
+BotDecision beamSearch(const GameState& state, int beamWidth, int depth, int currentFrame) {
+    SearchContext ctx = build_search_context(state, currentFrame);
 
     BeamNode root;
     root.sim = { state.board, state.currentPiece, state.holdPiece, state.attackState, state.garbageCleared, 0 };
@@ -558,6 +539,8 @@ std::vector<std::string> find_input_path(const BitBoard& board, PieceType piece,
             }
         }
     }
-
+    printf("FALLBACK! piece=%d target=(%d,%d,%d) spin=%d\n",
+        (int)piece, target.x, target.y, target.r, (int)target.spin.isSpin);
+    return { "hardDrop" };
     return { "hardDrop" }; // Fallback if unreachable without mid-air y+1
 }

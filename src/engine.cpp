@@ -420,7 +420,7 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
     } else {
         // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
         if (state.attackState.b2bChain >= 4) {
-            surgeBonus = state.attackState.b2bChain;
+            surgeBonus = state.attackState.b2bChain - 1;
         }
         state.attackState.b2bChain = 0;
     }
@@ -488,7 +488,7 @@ int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinRe
     } else {
         // Normal Single/Double/Triple breaks B2B (release TETR.IO S2 Surge if chain >= 3)
         if (attackState.b2bChain >= 4) {
-            surgeBonus = attackState.b2bChain;
+            surgeBonus = attackState.b2bChain - 1;
         }
         attackState.b2bChain = 0;
     }
@@ -544,116 +544,32 @@ int push_garbage_lines(GameState& state, int count, int hole_col)
 }
 
 
-ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent) {
+ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent, int currentFrame) {
     ResolveResult res;
 
     if (linesCleared > 0) {
-        // Season 2 Opener Phase: first 14 placed pieces cancel at 2x power!
-        bool inOpenerPhase = (state.piecesPlaced <= 14);
-        int cancelRemaining = inOpenerPhase ? (attackSent * 2) : attackSent;
-        int cancelledTotal = 0;
-
-        while (cancelRemaining > 0 && !state.incGarbage.empty()) {
-            GarbagePacket& front = state.incGarbage.front();
-            if (cancelRemaining >= front.lines) {
-                cancelRemaining -= front.lines;
-                cancelledTotal += front.lines;
-                state.incGarbage.pop_front();
-            } else {
-                front.lines -= cancelRemaining;
-                cancelledTotal += cancelRemaining;
-                cancelRemaining = 0;
-            }
-        }
-
-        // Subtract only the actual attack spent cancelling (ceil(cancelled / 2) in opener phase)
-        int attackUsed = inOpenerPhase ? ((cancelledTotal + 1) / 2) : cancelledTotal;
-        int leftover = std::max(0, attackSent - attackUsed);
+        // Cancel our own queue using TETR.IO's exact openerPhase + reroll_column logic
+        // (piecesPlaced already incremented in lock_piece, so pass piecesPlaced - 1)
+        int leftover = state.garbageQueue.cancel(attackSent, state.piecesPlaced - 1);
 
         if (leftover > 0) {
-            int hole = pick_garbage_column(opponentState);
-            opponentState.incGarbage.push_back({ leftover, hole, 0.5f });
+            int cid = state.nextSentCid++;
+            // +10 arrival frames + 20 garbageSpeed = 30 frames (0.5s) total travel
+            opponentState.garbageQueue.receive({ currentFrame + 10, leftover, 1, cid, state.gameId, true });
             res.sent = leftover;
+            res.sentCid = cid;
         }
         return res;
     } else {
         // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
-        int capRemaining = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
+        int currentCap = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
 
-        while (capRemaining > 0 && !state.incGarbage.empty()) {
-            GarbagePacket& front = state.incGarbage.front();
-            if (front.delayTimer > 0.0f) break;
-
-            int linesToTank = std::min(front.lines, capRemaining);
-            int pushed = push_garbage_lines(state, linesToTank, front.hole_col);
-
-            res.tanked += pushed;
+        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, false);
+        for (const auto& line : tankedLines) {
+            res.tanked += push_garbage_lines(state, 1, line.column);
             if (state.isGameOver) break;
-
-            front.lines -= pushed;
-            capRemaining -= pushed;
-            if (front.lines == 0) state.incGarbage.pop_front();
         }
         return res;
-    }
-}
-
-// int resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent)
-// {
-//     if (linesCleared > 0) {
-//         // Cancel our own incoming garbage first (FIFO)
-//         while (attackSent > 0 && !state.incGarbage.empty()) {
-//             GarbagePacket& front = state.incGarbage.front();
-//             if (attackSent >= front.lines) {
-//                 attackSent -= front.lines;
-//                 state.incGarbage.pop_front();
-//             } else {
-//                 front.lines -= attackSent;
-//                 attackSent = 0;
-//             }
-//         }
-
-//         // Send leftover lines to opponent as ONE clean packet (shared hole_col)
-//         if (attackSent > 0) {
-//             int hole = rand() % Constants::BOARD_COL;
-//             opponentState.incGarbage.push_back({ attackSent, hole, 0.5f });
-//         }
-//         return 0;
-//     } else {
-//         // No lines cleared -> Tank ready garbage up to the 8-line per-piece cap!
-//         int capRemaining = 8;
-//         int totalTanked = 0;
-
-//         while (capRemaining > 0 && !state.incGarbage.empty()) {
-//             GarbagePacket& front = state.incGarbage.front();
-
-//             // Stop if the front packet is still traveling in the buffer
-//             if (front.delayTimer > 0.0f) break;
-
-//             int linesToTank = std::min(front.lines, capRemaining);
-//             int pushed = push_garbage_lines(state, linesToTank, front.hole_col);
-            
-//             totalTanked += pushed;
-//             if (state.isGameOver) break;
-
-//             front.lines -= pushed;
-//             capRemaining -= pushed;
-
-//             if (front.lines == 0) {
-//                 state.incGarbage.pop_front();
-//             }
-//         }
-
-//         return totalTanked;
-//     }
-// }
-
-void update_garbage_timers(GameState& state, float dt)
-{
-    for (auto& packet : state.incGarbage) {
-        if (packet.delayTimer > 0.0f) {
-            packet.delayTimer = std::max(0.0f, packet.delayTimer - dt);
-        }
     }
 }
 
@@ -695,20 +611,20 @@ void swap(int *a, int *b)
 /**
  * Fisher yates shuffle for bag randomisation.
  */
-void fillBag(GameState& state)
-{
-    int temp[7] = {0, 1, 2, 3, 4, 5, 6};
+// void fillBag(GameState& state)
+// {
+//     int temp[7] = {0, 1, 2, 3, 4, 5, 6};
 
 
-    for (int i = 6; i > 0; i--) {
-        int j = rand() % (i + 1);
-        swap(&temp[i], &temp[j]);   
-    }
+//     for (int i = 6; i > 0; i--) {
+//         int j = rand() % (i + 1);
+//         swap(&temp[i], &temp[j]);   
+//     }
 
-    for (int i : temp) {
-        state.bag.push_back((PieceType) i);
-    }
-}
+//     for (int i : temp) {
+//         state.bag.push_back((PieceType) i);
+//     }
+// }
 
 bool is_board_empty(GameState& state)
 {
@@ -745,6 +661,9 @@ GameState init_state(uint64_t seed)
     GameState state = {0};
     state.board.reset(); // reset the board
     state.rng.init(seed);
+
+    state.garbageQueue.init(seed);
+    state.nextSentCid = 1;
 
     // fillBag(state);
     // fillBag(state);
@@ -789,7 +708,8 @@ void reset_state(GameState& state, uint64_t seed)
 
 
     state.attackState = AttackState{};
-    state.incGarbage.clear();
+    state.garbageQueue.init(seed);
+    state.nextSentCid = 1;
 
     state.piecesPlaced = 0;
     state.totalAttack = 0;
@@ -804,49 +724,46 @@ void reset_state(GameState& state, uint64_t seed)
 
 // --- Overload functions ---
 
+const RotationVec KICKS_I_180[4][2] = {
+    {{0, 0}, { 0, -1}}, // 0 -> 2
+    {{0, 0}, { 1,  0}}, // 1 -> 3
+    {{0, 0}, { 0,  1}}, // 2 -> 0
+    {{0, 0}, {-1,  0}}  // 3 -> 1
+};
+
 bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction, int& outKickIdx)
 {
-    if (currentPiece == PIECE_O) { // o cannot rotate
-        return false;
-    }
+    if (currentPiece == PIECE_O) return false;
 
     int rotateIdx = get_rotate_idx(rotation, direction);
+    if (rotateIdx < 0) return false;
+
     if (rotateIdx < 8) {
         for (int i = 0; i < 5; i++) {
             RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
-
             int testX = pieceX + kick.x;
             int testY = pieceY + kick.y;
 
             if (!is_colliding(board, currentPiece, direction, testX, testY)) {
                 pieceX = testX;
                 pieceY = testY;
-                rotation = direction;
-                return true;
                 outKickIdx = i;
+                return true;
             }
         }
     } else {
         rotateIdx -= 8;
         outKickIdx = 0;
-        int testLimit = 2; // for S, Z, I
-        if (currentPiece == PIECE_L || currentPiece == PIECE_J || currentPiece == PIECE_T) {
-            testLimit = 6;
-        }
+        int testLimit = (currentPiece == PIECE_I) ? 2 : 6; // S & Z use all 6 kicks too!
 
         for (int i = 0; i < testLimit; i++) {
-            RotationVec kick = KICKS_OE[rotateIdx][i];
-
+            RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I_180[rotateIdx][i] : KICKS_OE[rotateIdx][i];
             int testX = pieceX + kick.x;
             int testY = pieceY + kick.y;
-            if (currentPiece == PIECE_I && i == 1) {
-                testX = pieceX + 1; // minor detail in 180 kick table for I piece
-            }
 
             if (!is_colliding(board, currentPiece, direction, testX, testY)) {
                 pieceX = testX;
                 pieceY = testY;
-                rotation = direction;
                 return true;
             }
         }
@@ -949,7 +866,7 @@ double TetrioRNG::next_float() {
     return double(next() - 1) / 2147483646.0;
 }
 
-void fill_bag_tetrio( GameState& state) {
+void fill_bag_tetrio(GameState& state) {
     PieceType pieces[7] = {
         PIECE_Z, PIECE_L, PIECE_O, PIECE_S, PIECE_I, PIECE_J, PIECE_T
     };

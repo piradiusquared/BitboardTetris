@@ -84,7 +84,7 @@ void draw_next_box(std::deque<PieceType> nextQueue, int boardRight, int boardTop
     }
 }
 
-void draw_garbage_meter(const std::deque<GarbagePacket> incGarbage, int boardLeft, int boardTop) {
+void draw_garbage_meter(const GameState& state, int currentFrame, int boardLeft, int boardTop) {
     int barW = 8;
     int barX = boardLeft - barW - 4; // Sits 4px to the left of the board border
     int boardBottom = boardTop + (20 * CELL_SIZE);
@@ -94,8 +94,8 @@ void draw_garbage_meter(const std::deque<GarbagePacket> incGarbage, int boardLef
 
     // Draw packets stacking from bottom to top
     int currentY = boardBottom;
-    for (const auto& packet : incGarbage) {
-        int packetHeight = packet.lines * CELL_SIZE;
+    for (const auto& packet : state.garbageQueue.queue) {
+        int packetHeight = packet.amount * CELL_SIZE;
 
         // Clamp so the bar doesn't draw above the top of the board
         if (currentY - packetHeight < boardTop) {
@@ -104,7 +104,7 @@ void draw_garbage_meter(const std::deque<GarbagePacket> incGarbage, int boardLef
         if (packetHeight <= 0) break;
 
         // Traveling garbage = dim Orange/Red; Ready to enter = bright Red
-        Color barColor = (packet.delayTimer > 0.0f) ? Fade(ORANGE, 0.7f) : RED;
+        Color barColor = (packet.frame + state.garbageQueue.options.garbageSpeed > currentFrame) ? Fade(ORANGE, 0.7f) : RED;
 
         DrawRectangle(barX, currentY - packetHeight, barW, packetHeight - 2, barColor);
         currentY -= packetHeight;
@@ -138,7 +138,7 @@ void draw_ghost_piece(GameState state)
 void display_stats(GameState state, GameState opponentState)
 {
     int totalSent = 0;
-    for (const auto& p : opponentState.incGarbage) totalSent += p.lines;
+    for (const auto& p : opponentState.garbageQueue.queue) totalSent += p.amount;
 
     // Draw live stats below the Hold box
     int statX = MARGIN_LEFT - BOX_WIDTH - BOX_GAP;
