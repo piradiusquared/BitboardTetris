@@ -186,7 +186,7 @@ int get_drop_y(const GameState& state)
     return test_y;
 }
 
-int get_drop_y(BitBoard& board, PieceType piece, int rot, int x, int y)
+int get_drop_y(const BitBoard& board, PieceType piece, int rot, int x, int y)
 {
     int test_y = y;
     while (!is_colliding(board, piece, rot, x, test_y + 1)) {

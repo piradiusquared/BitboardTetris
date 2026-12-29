@@ -85,6 +85,8 @@ int get_rotate_idx(int from, int to);
 bool try_rotate(GameState& state, int rotationNext);
 
 int get_drop_y(const GameState& state);
+int get_drop_y(const BitBoard& board, PieceType piece, int rot, int x, int y);
+
 void lock_piece(GameState& state);
 
 int clear_lines(GameState& state);
