@@ -660,7 +660,7 @@ GameState init_state(uint64_t seed)
 {
     GameState state = {0};
     state.board.reset(); // reset the board
-    state.rng.init(seed);
+    state.bagRng.init(seed);
 
     state.garbageQueue.init(seed);
     state.nextSentCid = 1;
@@ -687,7 +687,7 @@ GameState init_state(uint64_t seed)
 void reset_state(GameState& state, uint64_t seed)
 {
     state.board.reset();
-    state.rng.init(seed);
+    state.bagRng.init(seed);
 
     state.lastMoveRotate = false;
     state.lastKickIdx = 0;
@@ -871,7 +871,7 @@ void fill_bag_tetrio(GameState& state) {
         PIECE_Z, PIECE_L, PIECE_O, PIECE_S, PIECE_I, PIECE_J, PIECE_T
     };
     for (int i = 6; i > 0; i--) {
-        int r = (int)(state.rng.next_float() * (i + 1));
+        int r = (int)(state.bagRng.next_float() * (i + 1));
         std::swap(pieces[i], pieces[r]);
     }
     for (int i = 0; i < 7; i++) {

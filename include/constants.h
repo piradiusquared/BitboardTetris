@@ -13,13 +13,13 @@ namespace Constants {
 
 enum PieceType {
     PIECE_N = -1,
-    PIECE_I = 0, 
-    PIECE_J, 
+    PIECE_Z = 0,
     PIECE_L,
     PIECE_O,
     PIECE_S, 
+    PIECE_I, 
+    PIECE_J, 
     PIECE_T, 
-    PIECE_Z
 };
 
 const Color PIECE_COLORS[9] = {

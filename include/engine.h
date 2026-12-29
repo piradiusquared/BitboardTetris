@@ -240,7 +240,7 @@ struct GameState {
     PieceType holdPiece = PieceType::PIECE_N;
     bool canHold = true; // defaults true, holdable
 
-    TetrioRNG rng;
+    TetrioRNG bagRng;
     std::deque<PieceType> bag;
 
     // Attack and stats
