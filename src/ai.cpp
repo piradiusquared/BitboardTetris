@@ -70,25 +70,33 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
     Movement toTest[1920];
     int head = 0, tail = 0;
 
-    int safeY = top_row(board.rows) - 4;
-    if (safeY > 18) {
-        int maxRot = (currentPiece == PIECE_O) ? 1 : 4;
-        for (int r = 0; r < maxRot; r++) {
-            for (int x = -2; x <= 9; x++) {
-                if (!is_colliding(board, currentPiece, r, x, safeY)) {
-                    visited[x + 2][safeY][r] = true;
-                    toTest[tail++] = {x, safeY, r};
-                }
-            }
-        }
+    // int safeY = top_row(board.rows) - 4;
+    // if (safeY > 18) {
+    //     int maxRot = (currentPiece == PIECE_O) ? 1 : 4;
+    //     for (int r = 0; r < maxRot; r++) {
+    //         for (int x = -2; x <= 9; x++) {
+    //             if (!is_colliding(board, currentPiece, r, x, safeY)) {
+    //                 visited[x + 2][safeY][r] = true;
+    //                 toTest[tail++] = {x, safeY, r};
+    //             }
+    //         }
+    //     }
+    // } else {
+    //     if (!is_colliding(board, currentPiece, 0, 3, 18)) {
+    //         visited[3 + 2][18][0] = true;
+    //         toTest[tail++] = {3, 18, 0};
+    //     } else {
+    //         return legalMoves;
+    //     }
+    // }
+
+    if (!is_colliding(board, currentPiece, 0, 3, 18)) {
+        visited[3 + 2][18][0] = true;
+        toTest[tail++] = {3, 18, 0};
     } else {
-        if (!is_colliding(board, currentPiece, 0, 3, 18)) {
-            visited[3 + 2][18][0] = true;
-            toTest[tail++] = {3, 18, 0};
-        } else {
-            return legalMoves;
-        }
+        return legalMoves;
     }
+
 
     while (head < tail) {
         Movement curr = toTest[head++];
@@ -541,6 +549,5 @@ std::vector<std::string> find_input_path(const BitBoard& board, PieceType piece,
     }
     printf("FALLBACK! piece=%d target=(%d,%d,%d) spin=%d\n",
         (int)piece, target.x, target.y, target.r, (int)target.spin.isSpin);
-    return { "hardDrop" };
     return { "hardDrop" }; // Fallback if unreachable without mid-air y+1
 }

@@ -247,9 +247,6 @@ struct GameState {
     AttackState attackState = {0};
     // std::deque<GarbagePacket> incGarbage;
 
-    TetrioRNG garbageRng;
-    int lastGarbageCol = -1;
-
     GarbageQueue garbageQueue;
     int nextSentCid = 1;
     int gameId = 0;
@@ -306,9 +303,6 @@ int push_garbage_lines(GameState& state, int count, int hole_col);
 
 ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent, int currentFrame);
 void update_garbage_timers(GameState& state, float dt);
-
-int pick_garbage_column(GameState& receiver);
-
 
 bool is_completely_above_visible(GameState& state, int dropY);
 

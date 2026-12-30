@@ -19,6 +19,9 @@ static void patch_player_round(json& playerObj, int64_t seed, const PlayerReplay
     opt["handling"]["may20g"] = false;
     opt["handling"]["irs"] = "off";
     opt["handling"]["ihs"] = "off";
+    opt["handling"]["dcd"] = 0;
+    opt["handling"]["safelock"] = false;
+    opt["handling"]["cancel"] = false;
 
     // 2. Keep the first 3 setup events from template (start, target, allow_targeting)
     json newEvents = json::array();
@@ -66,8 +69,17 @@ static void patch_player_round(json& playerObj, int64_t seed, const PlayerReplay
     // 4. Sort chronologically by frame (stable_sort keeps keydown/keyup order on same frame!)
     std::stable_sort(actionEvents.begin(), actionEvents.end(),
         [](const json& a, const json& b) {
-            return a["frame"].get<int>() < b["frame"].get<int>();
+            int fa = a["frame"].get<int>();
+            int fb = b["frame"].get<int>();
+            if (fa != fb) return fa < fb;
+
+            bool aIge = (a["type"].get<std::string>() == "ige");
+            bool bIge = (b["type"].get<std::string>() == "ige");
+            if (aIge != bIge) return aIge; // "ige" before "keydown"/"keyup"
+
+            return false;
         });
+
 
     for (const auto& ev : actionEvents) {
         newEvents.push_back(ev);

@@ -555,7 +555,7 @@ ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentSt
         if (leftover > 0) {
             int cid = state.nextSentCid++;
             // +10 arrival frames + 20 garbageSpeed = 30 frames (0.5s) total travel
-            opponentState.garbageQueue.receive({ currentFrame + 10, leftover, 1, cid, state.gameId, true });
+            opponentState.garbageQueue.receive({ currentFrame + 10, leftover, 1, cid, state.gameId, true }); // currentFrame + 10 original
             res.sent = leftover;
             res.sentCid = cid;
         }
@@ -564,7 +564,7 @@ ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentSt
         // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
         int currentCap = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
 
-        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, true);
+        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, false);
         for (const auto& line : tankedLines) {
             res.tanked += push_garbage_lines(state, 1, line.column);
             if (state.isGameOver) break;
@@ -688,6 +688,8 @@ void reset_state(GameState& state, uint64_t seed)
 {
     state.board.reset();
     state.bagRng.init(seed);
+    state.garbageQueue.init(seed);
+    state.nextSentCid = 1;
 
     state.lastMoveRotate = false;
     state.lastKickIdx = 0;
@@ -708,8 +710,6 @@ void reset_state(GameState& state, uint64_t seed)
 
 
     state.attackState = AttackState{};
-    state.garbageQueue.init(seed);
-    state.nextSentCid = 1;
 
     state.piecesPlaced = 0;
     state.totalAttack = 0;
@@ -877,20 +877,4 @@ void fill_bag_tetrio(GameState& state) {
     for (int i = 0; i < 7; i++) {
         state.bag.push_back(pieces[i]);
     }
-}
-
-
-int pick_garbage_column(GameState& receiver) {
-    if (receiver.lastGarbageCol < 0) {
-        receiver.lastGarbageCol = (int)(receiver.garbageRng.next_float() * Constants::BOARD_COL);
-        return receiver.lastGarbageCol;
-    }
-
-    // Pick uniformly from the other 9 columns (0..8, shifting past lastGarbageCol)
-    int col = (int)(receiver.garbageRng.next_float() * (Constants::BOARD_COL - 1));
-    if (col >= receiver.lastGarbageCol) {
-        col++;
-    }
-    receiver.lastGarbageCol = col;
-    return col;
 }
