@@ -58,7 +58,7 @@ struct PlayerReplayLog {
 
     void record_incoming_garbage(int sendFrame, int senderGameId, int amt, int cid) {
         int arrivalFrame = sendFrame + 10;
-        int confirmFrame = sendFrame + 10; // Matches 0.5s (30 frames) travel delay
+        int confirmFrame = sendFrame + 10; // original 30
         lastAckIid = cid;
 
         iges.push_back({ confirmFrame, nextIgeId++, arrivalFrame, "interaction",

@@ -754,7 +754,7 @@ bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int
     } else {
         rotateIdx -= 8;
         outKickIdx = 0;
-        int testLimit = (currentPiece == PIECE_I) ? 2 : 6; // S & Z use all 6 kicks too!
+        int testLimit = (currentPiece == PIECE_I) ? 2 : 6;
 
         for (int i = 0; i < testLimit; i++) {
             RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I_180[rotateIdx][i] : KICKS_OE[rotateIdx][i];

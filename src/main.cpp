@@ -122,13 +122,13 @@ void run_bot_turn(
     int safeStartFrame = std::max(frameCounter, selfLog.lastFrame + 1);
     selfLog.record_turn(safeStartFrame, dec.useHold, keys);
 
-    printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
-        (senderGameId == 3726 ? 1 : 2), safeStartFrame,
-        (int)self.currentPiece, (int)dec.useHold,
-        dec.move.x, dec.move.y, dec.move.r,
-        (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
-    for (const auto& k : keys) printf(" %s", k.c_str());
-    printf("\n");
+    // printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
+    //     (senderGameId == 3726 ? 1 : 2), safeStartFrame,
+    //     (int)self.currentPiece, (int)dec.useHold,
+    //     dec.move.x, dec.move.y, dec.move.r,
+    //     (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
+    // for (const auto& k : keys) printf(" %s", k.c_str());
+    // printf("\n");
 
 
     self.pieceX = dec.move.x;
