@@ -70,6 +70,9 @@ ResolveResult commit_placement(
     int attack = calculate_attack(state, cleared, spin, allClear, clearedGarbage);
     state.totalAttack += attack;
 
+    int qBefore = state.garbageQueue.size();
+
+
     ResolveResult res = resolve_garbage_and_attack(state, opponentState, cleared, attack, currentFrame);
     ui_push_garbage(state, colourBoard, res.tanked);
 
@@ -87,7 +90,14 @@ ResolveResult commit_placement(
         state.isGameOver = true;
     }
 
+    printf("[P%d f=%d] clr=%d spin=(%d,%d) gc=%d ac=%d b2b=%d cmb=%d atk=%d qBefore=%d sent=%d tnk=%d\n",
+    state.gameId == 3726 ? 1 : 2, currentFrame, cleared,
+    (int)spin.isSpin, (int)spin.isMini, (int)clearedGarbage, (int)allClear,
+    state.attackState.b2bChain, state.attackState.combo, attack,
+    qBefore, res.sent, res.tanked);
+
     return res;
+    // return {};
 }
 
 void run_bot_turn(
@@ -122,13 +132,13 @@ void run_bot_turn(
     int safeStartFrame = std::max(frameCounter, selfLog.lastFrame + 1);
     selfLog.record_turn(safeStartFrame, dec.useHold, keys);
 
-    // printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
-    //     (senderGameId == 3726 ? 1 : 2), safeStartFrame,
-    //     (int)self.currentPiece, (int)dec.useHold,
-    //     dec.move.x, dec.move.y, dec.move.r,
-    //     (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
-    // for (const auto& k : keys) printf(" %s", k.c_str());
-    // printf("\n");
+    printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
+        (senderGameId == 3726 ? 1 : 2), safeStartFrame,
+        (int)self.currentPiece, (int)dec.useHold,
+        dec.move.x, dec.move.y, dec.move.r,
+        (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
+    for (const auto& k : keys) printf(" %s", k.c_str());
+    printf("\n");
 
 
     self.pieceX = dec.move.x;
@@ -255,6 +265,8 @@ int main()
 
     GameState p1 = init_state(seed);
     GameState p2 = init_state(seed);
+    p1.gameId = 3726;
+    p2.gameId = 3725;
     uint8_t p1Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
     uint8_t p2Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
 
@@ -291,6 +303,8 @@ int main()
             seed = 1 + (rand() % (INT32_MAX - 1));
             reset_state(p1, seed);
             reset_state(p2, seed);
+            p1.gameId = 3726;
+            p2.gameId = 3725;
             // Wipe both p1Colours & p2Colours to EMPTY_COLOR_ID (7)...
             p1BotTimer = 0.0f;
             p2BotTimer = -0.5f / botPPS;
@@ -303,6 +317,7 @@ int main()
             frameCounter = 0;
             p1Log.clear();
             p2Log.clear();
+            
         }
 
         if (IsKeyPressed(KEY_P)) {

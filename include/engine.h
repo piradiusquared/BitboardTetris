@@ -28,7 +28,7 @@ struct SpinResult {
 
 struct AttackState {
     int combo = -1;
-    int b2bChain;
+    int b2bChain = 0;
 };
 
 struct GarbagePacket {
@@ -244,7 +244,7 @@ struct GameState {
     std::deque<PieceType> bag;
 
     // Attack and stats
-    AttackState attackState = {0};
+    AttackState attackState;
     // std::deque<GarbagePacket> incGarbage;
 
     GarbageQueue garbageQueue;

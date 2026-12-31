@@ -41,19 +41,43 @@ struct PlayerReplayLog {
     }
 
     // Record a bot turn cleanly (1 frame per key tap avoids subframe edge cases)
+    // void record_turn(int startFrame, bool usedHold, const std::vector<std::string>& keys) {
+    //     int f = startFrame;
+    //     if (usedHold) {
+    //         events.push_back({ f, "keydown", "hold", 0.0 });
+    //         events.push_back({ f, "keyup",   "hold", 0.1 });
+    //         f++;
+    //     }
+    //     for (const std::string& k : keys) {
+    //         events.push_back({ f, "keydown", k, 0.0 });
+    //         events.push_back({ f, "keyup",   k, 0.1 });
+    //         f++;
+    //     }
+    //     lastFrame = f; // HardDrop happened on frame (lastFrame - 1)
+    // }
     void record_turn(int startFrame, bool usedHold, const std::vector<std::string>& keys) {
-        int f = startFrame;
+        int softDrops = 0;
+        for (const std::string& k : keys) {
+            if (k == "softDrop") softDrops++;
+        }
+        double sdStep = (softDrops > 0) ? std::min(0.1, 0.9 / softDrops) : 0.0;
+        double sub = 0.0;
+
         if (usedHold) {
-            events.push_back({ f, "keydown", "hold", 0.0 });
-            events.push_back({ f, "keyup",   "hold", 0.1 });
-            f++;
+            events.push_back({ startFrame, "keydown", "hold", sub });
+            events.push_back({ startFrame, "keyup",   "hold", sub });
         }
         for (const std::string& k : keys) {
-            events.push_back({ f, "keydown", k, 0.0 });
-            events.push_back({ f, "keyup",   k, 0.1 });
-            f++;
+            if (k == "softDrop") {
+                events.push_back({ startFrame, "keydown", k, sub });
+                sub += sdStep;
+                events.push_back({ startFrame, "keyup",   k, sub });
+            } else {
+                events.push_back({ startFrame, "keydown", k, sub });
+                events.push_back({ startFrame, "keyup",   k, sub });
+            }
         }
-        lastFrame = f; // HardDrop happened on frame (lastFrame - 1)
+        lastFrame = startFrame + 1; // hardDrop happened on startFrame (use + 60/100 only for spacing in caller)
     }
 
     void record_incoming_garbage(int sendFrame, int senderGameId, int amt, int cid) {

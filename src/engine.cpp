@@ -391,13 +391,13 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
     }
 
     state.attackState.combo++;
-    bool b2bEligible = (linesCleared == 4) || spinResult.isSpin || isAllClear;
+    bool b2bEligible = (linesCleared == 4) || spinResult.isSpin || isAllClear || spinResult.isMini;
 
     // Base Attack Table
     int base = 0;
     if (spinResult.isSpin) {
         if (spinResult.isMini) {
-            base = (linesCleared == 2) ? 1 : 0; // Mini Single=0, Mini Double=1
+            base = (linesCleared == 2) ? 1 : (linesCleared == 3) ? 2 : 0;
         } else {
             if (linesCleared == 1) base = 2;      // TSS
             else if (linesCleared == 2) base = 4; // TSD
@@ -465,7 +465,7 @@ int calculate_attack_overload(AttackState& attackState, int linesCleared, SpinRe
     int base = 0;
     if (spinResult.isSpin) {
         if (spinResult.isMini) {
-            base = (linesCleared == 2) ? 1 : 0; // Mini Single=0, Mini Double=1
+            base = (linesCleared == 2) ? 1 : (linesCleared == 3) ? 2 : 0;
         } else {
             if (linesCleared == 1) base = 2;      // TSS
             else if (linesCleared == 2) base = 4; // TSD
@@ -562,9 +562,9 @@ ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentSt
         return res;
     } else {
         // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
-        int currentCap = 4 + (int)std::min(4.0f, state.matchTime / 30.0f);
+        int currentCap = 4 + (int)std::min(4.0f, currentFrame / 60.0f);
 
-        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, false);
+        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, true);
         for (const auto& line : tankedLines) {
             res.tanked += push_garbage_lines(state, 1, line.column);
             if (state.isGameOver) break;
@@ -654,6 +654,7 @@ bool BitBoard::is_row_full(int r) const {
 void BitBoard::reset() {
     rows = {0};
     cols = {0};
+    garbageRowMask = 0;
 }
 
 GameState init_state(uint64_t seed)
@@ -698,8 +699,6 @@ void reset_state(GameState& state, uint64_t seed)
     state.canHold = true;
     state.bag.clear();
 
-    // fillBag(state);
-    // fillBag(state);
     fill_bag_tetrio(state);
     fill_bag_tetrio(state);
     state.currentPiece = state.bag.front();
