@@ -4,7 +4,6 @@
 #include "engine.h"
 
 #include <vector>
-#include <string>
 
 struct Movement {
     int x;
@@ -61,16 +60,6 @@ struct SearchContext {
     int readyGarbage = 0;
 };
 
-float evaluate_move(const GameState& afterLock, int linesCleared, int garbageClearedNow);
-
 std::vector<Movement> moveSearch(const BitBoard& board, PieceType piece);
 
 BotDecision beamSearch(const GameState& state, int beamWidth, int depth, int currentFrame);
-
-struct PathNode {
-    int x, y, r;
-    int parentIdx;
-    int action;
-};
-
-std::vector<std::string> find_input_path(const BitBoard& board, PieceType piece, const Movement& target);

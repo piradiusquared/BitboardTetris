@@ -3,15 +3,14 @@
 #include "constants.h"
 
 #include <vector>
-#include <math.h>
 #include <algorithm>
+#include <cmath>
+#include <deque>
 
 struct BitBoard {
     // Row 0..19: Hidden above ceiling
     // Row 20..39: Visible 10x20 board
     std::array<uint16_t, Constants::BOARD_ROW> rows = {0};
-    std::array<uint64_t, Constants::BOARD_COL> cols = {0}; // fit 40 bits
-
     uint64_t garbageRowMask = 0; // 40 bits to track which is garbage
 
     bool is_filled(int col, int row) const;
@@ -29,12 +28,6 @@ struct SpinResult {
 struct AttackState {
     int combo = -1;
     int b2bChain = 0;
-};
-
-struct GarbagePacket {
-    int lines;
-    int hole_col;
-    float delayTimer;
 };
 
 struct TetrioRNG {
@@ -64,18 +57,6 @@ struct GarbageOptions {
 struct IncomingGarbage {
     int frame = 0;      // Frame received/confirmed
     int amount = 0;
-    int size = 1;
-    int cid = 0;
-    int gameid = 0;
-    bool confirmed = false;
-};
-
-struct OutgoingGarbage {
-    int id = 0;
-    int frame = 0;
-    int amount = 1;
-    int size = 1;
-    int column = 0;
 };
 
 struct GarbageQueue {
@@ -85,7 +66,6 @@ struct GarbageQueue {
     int lastTankTime = 0;
     int lastColumn = -1; // -1 represents null
     bool hasChangedColumn = false;
-    int lastReceivedCount = 0;
     int sent = 0;
     TetrioRNG rng;
 
@@ -94,7 +74,6 @@ struct GarbageQueue {
         lastTankTime = 0;
         lastColumn = -1;
         hasChangedColumn = false;
-        lastReceivedCount = 0;
         sent = 0;
         rng.init(seed);
     }
@@ -134,17 +113,6 @@ struct GarbageQueue {
         if (g.amount > 0) queue.push_back(g);
     }
 
-    bool confirm(int cid, int gameid, int frame) {
-        for (auto& g : queue) {
-            if (g.cid == cid && g.gameid == gameid) {
-                g.frame = frame;
-                g.confirmed = true;
-                return true;
-            }
-        }
-        return false;
-    }
-
     // Returns leftover 'send' amount to emit to opponent
     int cancel(int amount, int pieceCount) {
         int send = amount;
@@ -172,10 +140,10 @@ struct GarbageQueue {
         return send;
     }
 
-    // Call ONLY when linesCleared == 0! (Returns 1 OutgoingGarbage per line with exact column)
-    std::vector<OutgoingGarbage> tank(int frame, int cap, bool hard = true) {
-        std::vector<OutgoingGarbage> res;
-        if (queue.empty()) return res;
+    // Call only when no lines are cleared; return one hole column per tanked line.
+    std::vector<int> tank(int frame, int cap, bool hard = true) {
+        std::vector<int> columns;
+        if (queue.empty()) return columns;
 
         std::stable_sort(queue.begin(), queue.end(),
             [](const IncomingGarbage& a, const IncomingGarbage& b) {
@@ -196,8 +164,6 @@ struct GarbageQueue {
             if (item.frame + options.garbageSpeed > maxReadyFrame) break;
 
             item.amount--;
-            lastReceivedCount++;
-
             int col = lastColumn;
             // IMPORTANT: Keep this exact evaluation order so rngex() runs even when within == 0!
             if ((col == -1 || rngex() < options.messinessWithin) && !hasChangedColumn) {
@@ -205,7 +171,7 @@ struct GarbageQueue {
                 hasChangedColumn = true;
             }
 
-            res.push_back({ item.cid, item.frame, 1, item.size, col });
+            columns.push_back(col);
             hasChangedColumn = false;
 
             if (item.amount <= 0) {
@@ -217,10 +183,10 @@ struct GarbageQueue {
             }
         }
 
-        if (!res.empty()) {
+        if (!columns.empty()) {
             lastTankTime = frame;
         }
-        return res;
+        return columns;
     }
 };
 
@@ -245,11 +211,7 @@ struct GameState {
 
     // Attack and stats
     AttackState attackState;
-    // std::deque<GarbagePacket> incGarbage;
-
     GarbageQueue garbageQueue;
-    int nextSentCid = 1;
-    int gameId = 0;
 
     int piecesPlaced = 0;
     int totalAttack = 0;
@@ -263,7 +225,6 @@ struct GameState {
 struct ResolveResult {
     int tanked = 0;
     int sent = 0;
-    int sentCid = 0;
 };
 
 
@@ -280,7 +241,6 @@ struct ResolveResult {
 void fill_bag_tetrio(GameState& state);
 
 // Functions
-bool is_colliding(const GameState& state); // read only
 bool is_colliding(const BitBoard& board, PieceType pieceType, int rotation, int pieceX, int pieceY);
 
 int get_rotate_idx(int from, int to);
@@ -292,8 +252,7 @@ int get_drop_y(const BitBoard& board, PieceType piece, int rot, int x, int y);
 void lock_piece(GameState& state);
 
 int clear_lines(GameState& state);
-bool is_board_empty(GameState& state);
-bool is_board_empty(BitBoard& board);
+bool is_board_empty(const BitBoard& board);
 
 SpinResult check_tspin(const GameState& state, int dropY);
 SpinResult check_allspin(const GameState& state, int dropY);
@@ -302,13 +261,11 @@ int calculate_attack(GameState& state, int linesCleared, SpinResult spinResult, 
 int push_garbage_lines(GameState& state, int count, int hole_col);
 
 ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentState, int linesCleared, int attackSent, int currentFrame);
-void update_garbage_timers(GameState& state, float dt);
 
 bool is_completely_above_visible(GameState& state, int dropY);
 
 // Helpers
 
-void swap(int *a, int *b);
 // void fillBag(GameState& state);
 
 
@@ -320,7 +277,6 @@ void reset_state(GameState& state, uint64_t seed);
 
 
 // overloads
-bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction);
 bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction, int& outKickIdx);
 
 SpinResult check_tspin_overload(const BitBoard& board, int rotation, int pieceX, int dropY, int lastKickIdx);

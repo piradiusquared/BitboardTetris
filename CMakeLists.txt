@@ -23,7 +23,6 @@ else()
         src/engine.cpp
         src/ui.cpp
         src/ai.cpp
-        src/replay.cpp
     )
 
     target_link_libraries(tetris PRIVATE raylib)

@@ -3,20 +3,11 @@
  * 
  */
 
-#include <stdio.h>
-#include <math.h>
 #include <algorithm>
 
 #include "constants.h"
 #include "engine.h"
 
-// is colliding
-
-
-bool is_colliding(const GameState& state)
-{
-    return is_colliding(state.board, state.currentPiece, state.rotation, state.pieceX, state.pieceY);
-}
 /**
  * Checks for collisions
  */
@@ -118,58 +109,6 @@ bool try_rotate(GameState& state, int direction)
                 state.rotation = direction;
                 state.lastMoveRotate = true;
                 state.lastKickIdx = i;
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool try_rotate(const BitBoard& board, PieceType currentPiece, int rotation, int& pieceX, int& pieceY, int direction)
-{
-    if (currentPiece == PIECE_O) { // o cannot rotate
-        return false;
-    }
-
-    int rotateIdx = get_rotate_idx(rotation, direction);
-    if (rotateIdx < 8) {
-        for (int i = 0; i < 5; i++) {
-            RotationVec kick = (currentPiece == PIECE_I) ? KICKS_I[rotateIdx][i] : KICKS_STD[rotateIdx][i];
-
-            int testX = pieceX + kick.x;
-            int testY = pieceY + kick.y;
-
-            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
-                pieceX = testX;
-                pieceY = testY;
-                rotation = direction;
-                // lastMoveRotate = true;
-                // lastKickIdx = i;
-                return true;
-            }
-        }
-    } else {
-        rotateIdx -= 8;
-        int testLimit = 2; // for S, Z, I
-        if (currentPiece == PIECE_L || currentPiece == PIECE_J || currentPiece == PIECE_T) {
-            testLimit = 6;
-        }
-
-        for (int i = 0; i < testLimit; i++) {
-            RotationVec kick = KICKS_OE[rotateIdx][i];
-
-            int testX = pieceX + kick.x;
-            int testY = pieceY + kick.y;
-            if (currentPiece == PIECE_I && i == 1) {
-                testX = pieceX + 1; // minor detail in 180 kick table for I piece
-            }
-
-            if (!is_colliding(board, currentPiece, direction, testX, testY)) {
-                pieceX = testX;
-                pieceY = testY;
-                rotation = direction;
-                // lastMoveRotate = true;
-                // lastKickIdx = i;
                 return true;
             }
         }
@@ -553,20 +492,17 @@ ResolveResult resolve_garbage_and_attack(GameState& state, GameState& opponentSt
         int leftover = state.garbageQueue.cancel(attackSent, state.piecesPlaced - 1);
 
         if (leftover > 0) {
-            int cid = state.nextSentCid++;
-            // +10 arrival frames + 20 garbageSpeed = 30 frames (0.5s) total travel
-            opponentState.garbageQueue.receive({ currentFrame + 10, leftover, 1, cid, state.gameId, true }); // currentFrame + 10 original
+            opponentState.garbageQueue.receive({ currentFrame + 10, leftover });
             res.sent = leftover;
-            res.sentCid = cid;
         }
         return res;
     } else {
         // Dynamic garbage cap: starts at 4, ramps up to 8 over ~2 minutes
         int currentCap = 4 + (int)std::min(4.0f, currentFrame / 60.0f);
 
-        std::vector<OutgoingGarbage> tankedLines = state.garbageQueue.tank(currentFrame, currentCap, true);
-        for (const auto& line : tankedLines) {
-            res.tanked += push_garbage_lines(state, 1, line.column);
+        std::vector<int> tankedColumns = state.garbageQueue.tank(currentFrame, currentCap, true);
+        for (int column : tankedColumns) {
+            res.tanked += push_garbage_lines(state, 1, column);
             if (state.isGameOver) break;
         }
         return res;
@@ -598,43 +534,7 @@ bool is_completely_above_visible(GameState& state, int dropY)
     return centre;
 }
 
-/**
- * Helper for fillBag. Randomises numbers 0 through 6
- */
-void swap(int *a, int *b)
-{
-    int temp = *a;
-    *a = *b;
-    *b = temp;
-}
-
-/**
- * Fisher yates shuffle for bag randomisation.
- */
-// void fillBag(GameState& state)
-// {
-//     int temp[7] = {0, 1, 2, 3, 4, 5, 6};
-
-
-//     for (int i = 6; i > 0; i--) {
-//         int j = rand() % (i + 1);
-//         swap(&temp[i], &temp[j]);   
-//     }
-
-//     for (int i : temp) {
-//         state.bag.push_back((PieceType) i);
-//     }
-// }
-
-bool is_board_empty(GameState& state)
-{
-    for (int r = 0; r < Constants::BOARD_ROW; r++) {
-        if (state.board.rows[r] != 0) return false;
-    }
-    return true;
-}
-
-bool is_board_empty(BitBoard& board)
+bool is_board_empty(const BitBoard& board)
 {
     for (int r = 0; r < Constants::BOARD_ROW; r++) {
         if (board.rows[r] != 0) return false;
@@ -653,7 +553,6 @@ bool BitBoard::is_row_full(int r) const {
 
 void BitBoard::reset() {
     rows = {0};
-    cols = {0};
     garbageRowMask = 0;
 }
 
@@ -664,12 +563,6 @@ GameState init_state(uint64_t seed)
     state.bagRng.init(seed);
 
     state.garbageQueue.init(seed);
-    state.nextSentCid = 1;
-
-    // fillBag(state);
-    // fillBag(state);
-    // state.currentPiece = state.bag.front();
-    // state.bag.pop_front();
     fill_bag_tetrio(state);
     fill_bag_tetrio(state);
 
@@ -690,7 +583,6 @@ void reset_state(GameState& state, uint64_t seed)
     state.board.reset();
     state.bagRng.init(seed);
     state.garbageQueue.init(seed);
-    state.nextSentCid = 1;
 
     state.lastMoveRotate = false;
     state.lastKickIdx = 0;

@@ -5,17 +5,6 @@
 #include <bit>
 #include <cmath>
 #include <algorithm>
-#include <string>
-
-int top_row(const std::array<uint16_t, Constants::BOARD_ROW>& rows)
-{
-    for (int r = 0; r < Constants::BOARD_ROW; r++) {
-        if (rows[r] != 0) {
-            return r;
-        }
-    }
-    return Constants::BOARD_ROW; // 40 used as "empty"
-}
 
 std::array<Movement, 6> getAdjSearches(Movement curr)
 {
@@ -69,26 +58,6 @@ std::vector<Movement> moveSearch(const BitBoard& board, PieceType currentPiece)
 
     Movement toTest[1920];
     int head = 0, tail = 0;
-
-    // int safeY = top_row(board.rows) - 4;
-    // if (safeY > 18) {
-    //     int maxRot = (currentPiece == PIECE_O) ? 1 : 4;
-    //     for (int r = 0; r < maxRot; r++) {
-    //         for (int x = -2; x <= 9; x++) {
-    //             if (!is_colliding(board, currentPiece, r, x, safeY)) {
-    //                 visited[x + 2][safeY][r] = true;
-    //                 toTest[tail++] = {x, safeY, r};
-    //             }
-    //         }
-    //     }
-    // } else {
-    //     if (!is_colliding(board, currentPiece, 0, 3, 18)) {
-    //         visited[3 + 2][18][0] = true;
-    //         toTest[tail++] = {3, 18, 0};
-    //     } else {
-    //         return legalMoves;
-    //     }
-    // }
 
     if (!is_colliding(board, currentPiece, 0, 3, 18)) {
         visited[3 + 2][18][0] = true;
@@ -331,7 +300,6 @@ static SearchContext build_search_context(const GameState& state, int currentFra
         ctx.queue[i] = state.bag[i];
     }
 
-    bool hitDelay = false;
     for (const auto& p : state.garbageQueue.queue) {
         ctx.totalIncoming += p.amount;
         if (p.frame + state.garbageQueue.options.garbageSpeed <= currentFrame) {
@@ -452,102 +420,3 @@ BotDecision beamSearch(const GameState& state, int beamWidth, int depth, int cur
 }
 
 
-
-/**
- * #############################################################################
- * MOVEMENT
- * #############################################################################
- */
-
-std::vector<std::string> reconstruct_keys(const PathNode toTest[], int endIdx) {
-    static const char* KEY_NAMES[6] = {
-        "moveRight", "moveLeft", "softDrop", "rotateCW", "rotateCCW", "rotate180"
-    };
-
-    std::vector<std::string> keys;
-    for (int idx = endIdx; idx > 0; idx = toTest[idx].parentIdx) {
-        keys.push_back(KEY_NAMES[toTest[idx].action]);
-    }
-    std::reverse(keys.begin(), keys.end());
-    keys.push_back("hardDrop");
-    return keys;
-}
-
-std::vector<std::string> find_input_path(const BitBoard& board, PieceType piece, const Movement& target) {
-    if (piece == PIECE_N) return {};
-
-    // Already at target right at spawn?
-    if (!target.spin.isSpin && target.x == 3 && target.y == 18 && target.r == 0) {
-        return { "hardDrop" };
-    }
-
-    bool visited[12][40][4] = {false};
-    PathNode toTest[1920];
-    int head = 0, tail = 0;
-
-    if (is_colliding(board, piece, 0, 3, 18)) return {};
-    visited[3 + 2][18][0] = true;
-    toTest[tail++] = { 3, 18, 0, -1, -1 };
-
-    int maxSearches = (piece == PIECE_O) ? 3 : 6;
-
-    while (head < tail) {
-        int currIdx = head++;
-        PathNode curr = toTest[currIdx];
-
-        std::array<Movement, 6> adj = getAdjSearches({ curr.x, curr.y, curr.r });
-        for (int i = 0; i < maxSearches; i++) {
-            int nx = adj[i].x;
-            int ny = adj[i].y;
-            int nr = adj[i].r;
-
-            if (i < 3) {
-                if (i == 2) {
-                    // sdf: 41 -> softDrop plunges straight to surface!
-                    ny = get_drop_y(board, piece, nr, nx, curr.y);
-                    if (ny == curr.y) continue;
-                }
-
-                if (nx < -2 || nx > 9 || ny < 0 || ny >= Constants::BOARD_ROW) continue;
-                if (!visited[nx + 2][ny][nr] && !is_colliding(board, piece, nr, nx, ny)) {
-                    visited[nx + 2][ny][nr] = true;
-                    toTest[tail] = { nx, ny, nr, currIdx, i };
-
-                    if (!target.spin.isSpin && nx == target.x && ny == target.y && nr == target.r) {
-                        return reconstruct_keys(toTest, tail);
-                    }
-                    tail++;
-                }
-            } else {
-                int kickIdx = 0;
-                if (try_rotate(board, piece, curr.r, nx, ny, nr, kickIdx)) {
-                    if (nx >= -2 && nx <= 9 && ny >= 0 && ny < Constants::BOARD_ROW) {
-                        // Check if this rotation lands directly on our target placement
-                        if (nx == target.x && ny == target.y && nr == target.r) {
-                            if (!target.spin.isSpin) {
-                                toTest[tail] = { nx, ny, nr, currIdx, i };
-                                return reconstruct_keys(toTest, tail);
-                            }
-                            SpinResult spin = (piece == PIECE_T)
-                                ? check_tspin_overload(board, nr, nx, ny, kickIdx)
-                                : check_allspin_overload(board, piece, nr, nx, ny);
-
-                            if (spin.isSpin && (target.spin.isMini || !spin.isMini)) {
-                                toTest[tail] = { nx, ny, nr, currIdx, i };
-                                return reconstruct_keys(toTest, tail);
-                            }
-                        }
-
-                        if (!visited[nx + 2][ny][nr]) {
-                            visited[nx + 2][ny][nr] = true;
-                            toTest[tail++] = { nx, ny, nr, currIdx, i };
-                        }
-                    }
-                }
-            }
-        }
-    }
-    printf("FALLBACK! piece=%d target=(%d,%d,%d) spin=%d\n",
-        (int)piece, target.x, target.y, target.r, (int)target.spin.isSpin);
-    return { "hardDrop" }; // Fallback if unreachable without mid-air y+1
-}

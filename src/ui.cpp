@@ -1,6 +1,4 @@
 #include "ui.h"
-#include "constants.h"
-#include "raylib.h"
 
 void draw_preview_piece(PieceType type, int centerX, int centerY, int cellSize, Color color) {
     const PieceData &data = PIECES[type];
@@ -110,57 +108,6 @@ void draw_garbage_meter(const GameState& state, int currentFrame, int boardLeft,
         currentY -= packetHeight;
     }
 }
-
-int col_to_px(int col) { return MARGIN_LEFT + (col * CELL_SIZE); }
-int row_to_py(int row) { return MARGIN_TOP + ((row - 20) * CELL_SIZE); }
-
-void draw_ghost_piece(GameState state)
-{
-    const PieceData& activeData = PIECES[state.currentPiece];
-    int ghostY = get_drop_y(state);
-    for (int r = 0; r < 4; r++) {
-        uint16_t row_mask = activeData.shape[state.rotation][r];
-        for (int c = 0; c < 4; c++) {
-            if (row_mask & (1 << c)) {
-                int drawX = col_to_px(state.pieceX + c);
-                int drawY = row_to_py(state.pieceY + r);
-                int drawGhost = row_to_py(ghostY + r);
-
-                // Draw piece mino (will render above MARGIN_TOP if pieceY + r < 2)
-                DrawRectangle(drawX + 1, drawY + 1, CELL_SIZE - 2, CELL_SIZE - 2, PIECE_COLORS[state.currentPiece]);
-                DrawRectangle(drawX + 1, drawGhost + 1, CELL_SIZE - 2, CELL_SIZE - 2, Fade(PIECE_COLORS[state.currentPiece], 0.25f));
-            }
-        }
-    }
-}
-
-
-void display_stats(GameState state, GameState opponentState)
-{
-    int totalSent = 0;
-    for (const auto& p : opponentState.garbageQueue.queue) totalSent += p.amount;
-
-    // Draw live stats below the Hold box
-    int statX = MARGIN_LEFT - BOX_WIDTH - BOX_GAP;
-    int statY = MARGIN_TOP + 140;
-    DrawText(TextFormat("COMBO: %d", std::max(0, state.attackState.combo)), statX, statY, 16, WHITE);
-    DrawText(TextFormat("B2B: %d", state.attackState.b2bChain), statX, statY + 25, 16, GOLD);
-    DrawText(TextFormat("SENT: %d", totalSent), statX, statY + 50, 16, SKYBLUE);
-
-    float safeTime = std::max(0.001f, state.matchTime);
-    float pps = state.piecesPlaced / safeTime;
-    float apm = (state.totalAttack / safeTime) * 60.0f;
-    float vs = ((state.totalAttack + state.garbageCleared) / safeTime) * 100.0f;
-    float app = float(state.totalAttack) / float(std::max(state.piecesPlaced, 1)); // float point exception
-
-    DrawText(TextFormat("%d, %.1f/S", state.piecesPlaced, pps), statX, statY + 75, 16, WHITE);
-    DrawText(TextFormat("%d, %.1f/M", state.totalAttack, apm), statX, statY + 95, 16, WHITE);
-    DrawText(TextFormat("%.1f", vs), statX, statY + 115, 16, WHITE);
-    DrawText(TextFormat("%.3f APP", app), statX, statY + 135, 16, WHITE);
-    DrawText(TextFormat("%d lastmoverotate", state.lastMoveRotate), statX, statY + 150, 16, WHITE);
-    
-}
-
 
 void ui_lock_piece(const GameState& state, uint8_t color_board[Constants::BOARD_ROW][Constants::BOARD_COL], int dropY) {
     const PieceData& data = PIECES[state.currentPiece];

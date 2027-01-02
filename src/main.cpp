@@ -8,18 +8,14 @@
 #include <stdio.h> // NULL, printf
 #include <stdlib.h> // srand
 #include <time.h> // time
-#include <vector>
-#include <iostream>
-#include <filesystem>
+#include <algorithm>
 
 #include "raylib.h"
 #include "constants.h"
 #include "engine.h"
-#include "ui.h"
 #include "ai.h"
-#include "replay.h"
+#include "ui.h"
 
-using namespace std;
 using namespace Constants;
 
 void sync_color_board_from_bitboard(
@@ -90,8 +86,8 @@ ResolveResult commit_placement(
         state.isGameOver = true;
     }
 
-    printf("[P%d f=%d] clr=%d spin=(%d,%d) gc=%d ac=%d b2b=%d cmb=%d atk=%d qBefore=%d sent=%d tnk=%d\n",
-    state.gameId == 3726 ? 1 : 2, currentFrame, cleared,
+    printf("[f=%d] clr=%d spin=(%d,%d) gc=%d ac=%d b2b=%d cmb=%d atk=%d qBefore=%d sent=%d tnk=%d\n",
+    currentFrame, cleared,
     (int)spin.isSpin, (int)spin.isMini, (int)clearedGarbage, (int)allClear,
     state.attackState.b2bChain, state.attackState.combo, attack,
     qBefore, res.sent, res.tanked);
@@ -104,9 +100,6 @@ void run_bot_turn(
     GameState& self,
     GameState& opp,
     uint8_t selfColourBoard[Constants::BOARD_ROW][Constants::BOARD_COL],
-    PlayerReplayLog& selfLog,
-    PlayerReplayLog& oppLog,
-    int senderGameId, // Pass 3726 for p1, 3725 for p2 (matching ttrm.txt!)
     int frameCounter,
     int beamWidth,
     int depth
@@ -128,29 +121,11 @@ void run_bot_turn(
         self.canHold = false;
     }
 
-    std::vector<std::string> keys = find_input_path(self.board, self.currentPiece, dec.move);
-    int safeStartFrame = std::max(frameCounter, selfLog.lastFrame + 1);
-    selfLog.record_turn(safeStartFrame, dec.useHold, keys);
-
-    printf("[P%d f=%d] piece=%d hold=%d target=(%d,%d,%d) spin=(%d,%d) keys:",
-        (senderGameId == 3726 ? 1 : 2), safeStartFrame,
-        (int)self.currentPiece, (int)dec.useHold,
-        dec.move.x, dec.move.y, dec.move.r,
-        (int)dec.move.spin.isSpin, (int)dec.move.spin.isMini);
-    for (const auto& k : keys) printf(" %s", k.c_str());
-    printf("\n");
-
-
     self.pieceX = dec.move.x;
     self.pieceY = dec.move.y;
     self.rotation = dec.move.r;
 
-    int sendFrame = std::max(0, selfLog.lastFrame - 1);
-    ResolveResult res = commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin, sendFrame);
-    if (res.sent > 0) {
-        // Use (selfLog.lastFrame - 1) so sendFrame matches the exact hardDrop frame!
-        oppLog.record_incoming_garbage(sendFrame, self.gameId, res.sent, res.sentCid);
-    }
+    commit_placement(self, opp, selfColourBoard, self.pieceY, dec.move.spin, frameCounter);
 }
 
 // Draws Hold, Garbage Meter, 10x20 Grid, Active/Ghost Piece, Next Queue, and Stats for ANY boardLeft
@@ -236,15 +211,6 @@ int heldDir = 0; // for das holding. -1 left, 1 right, 0 none
 
 constexpr float ARR = 0.0f; // <= 0 for instant 
 constexpr float SDF = 0.0f; // <= 0 for instant
-// constexpr float GRAVITY = 1.0f; // Disabled for now
-
-float dasTimer = 0.0f;
-float arrTimer = 0.0f;
-float gravTimer = 0.0f;
-
-//testing 
-
-
 int main()
 {
     srand(time(NULL)); // random bag seeding
@@ -265,8 +231,6 @@ int main()
 
     GameState p1 = init_state(seed);
     GameState p2 = init_state(seed);
-    p1.gameId = 3726;
-    p2.gameId = 3725;
     uint8_t p1Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
     uint8_t p2Colours[Constants::BOARD_ROW][Constants::BOARD_COL];
 
@@ -283,9 +247,6 @@ int main()
     float p2BotTimer = -0.5f / botPPS;
 
     int frameCounter = 0;
-    PlayerReplayLog p1Log;
-    PlayerReplayLog p2Log;
-
     bool isPaused = false;
 
     while (!WindowShouldClose()) {
@@ -303,8 +264,6 @@ int main()
             seed = 1 + (rand() % (INT32_MAX - 1));
             reset_state(p1, seed);
             reset_state(p2, seed);
-            p1.gameId = 3726;
-            p2.gameId = 3725;
             // Wipe both p1Colours & p2Colours to EMPTY_COLOR_ID (7)...
             p1BotTimer = 0.0f;
             p2BotTimer = -0.5f / botPPS;
@@ -315,16 +274,6 @@ int main()
             sync_color_board_from_bitboard(p2.board, p2Colours);
 
             frameCounter = 0;
-            p1Log.clear();
-            p2Log.clear();
-            
-        }
-
-        if (IsKeyPressed(KEY_P)) {
-            std::cout << "Working dir: " << std::filesystem::current_path() << "\n";
-            if (save_ttrm_from_template("ttrm.txt", "bot_vs_bot.ttrm", seed, p1Log, p2Log, !p1.isGameOver)) {
-                printf("Saved bot_vs_bot.ttrm!\n");
-            }
         }
 
         bool matchOver = p1.isGameOver || p2.isGameOver;
@@ -342,7 +291,7 @@ int main()
                 p2BotTimer += dt;
                 if (p2BotTimer >= botInterval) {
                     p2BotTimer -= botInterval;
-                    run_bot_turn(p2, p1, p2Colours, p2Log, p1Log, 3725, frameCounter, 20, 4);
+                    run_bot_turn(p2, p1, p2Colours, frameCounter, 20, 4);
                 }
             }
 
@@ -350,7 +299,7 @@ int main()
                 p1BotTimer += dt;
                 if (p1BotTimer >= botInterval) {
                     p1BotTimer -= botInterval;
-                    run_bot_turn(p1, p2, p1Colours, p1Log, p2Log, 3726, frameCounter, 50, 4);
+                    run_bot_turn(p1, p2, p1Colours, frameCounter, 50, 4);
                 }
             } else { // human keys
                 bool leftPress = IsKeyPressed(KEY_LEFT);
@@ -473,11 +422,11 @@ int main()
                 // garbage testing
 
                 if (IsKeyPressed(KEY_G)) { // 4 line garbage
-                    p1.garbageQueue.receive({ frameCounter + 10, 4, 1, 999, 0, true });
+                    p1.garbageQueue.receive({ frameCounter + 10, 4 });
                 }
 
                 if (IsKeyPressed(KEY_H)) {
-                    p1.garbageQueue.receive({ frameCounter + 10, 10, 1, 999, 0, true });
+                    p1.garbageQueue.receive({ frameCounter + 10, 10 });
                 }
 
             }
